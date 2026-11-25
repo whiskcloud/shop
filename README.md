@@ -161,8 +161,8 @@ included, or in Australia (`SHOP_COUNTRY`, below), or in both on two domains (`S
 Afterpay through Stripe, cards through Windcave, PayPal, and bank transfer, and emails customers
 their orders. Customers sign in with an emailed code or a password. Any business can run it.
 It needs about 700 MB of memory, which a Promoted app has; trade ordering (companies, trade
-prices, approvals, pay on account) comes only with a Promoted app (`promoted: true` and
-`b2b: true`).
+prices, approvals, pay on account) comes only with a Promoted app (`b2b: true`, and an owner
+promotes the app in the dashboard).
 
 The business's Whisk team runs everything from one admin at `/app` with their Whisk sign-in:
 orders, products and customers, and beside them Pages, Product pages, Menu and Media, which open
