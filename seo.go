@@ -1,6 +1,5 @@
 // What a page tells search engines and link previews: its one address, its picture, and the
 // structured data (schema.org) for the business, the site, the trail to the page and a product.
-// Pure; table-tested (seo_test.go).
 package main
 
 import (

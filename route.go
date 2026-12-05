@@ -1,7 +1,7 @@
-// What the shop's front does with each request before the shop's own pages, decided by one pure
-// function (Decide) from the request alone: the health check, the site editor, old addresses,
-// files and the admin's built screens. Everything else is a page of the shop, routed in pages.go.
-// Table-tested (route_test.go).
+// What the shop's front does with each request before the shop's own pages, decided by one function
+// (Decide) from the request alone: the health check, the site editor, old addresses, files and the
+// admin's built screens. Everything else is a page of the shop, routed in pages.go. Table-tested
+// (route_test.go).
 package main
 
 import (

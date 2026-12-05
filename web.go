@@ -1,5 +1,5 @@
-// Pure helpers for what the server answers besides pages: files, old addresses, forms and the
-// sitemap. Table-tested (web_test.go). The website and the shop share this file.
+// Helpers for what the server answers besides pages: files, old addresses, forms and the sitemap.
+// Table-tested (web_test.go). The website and the shop share this file.
 package main
 
 import (

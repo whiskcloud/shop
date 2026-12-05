@@ -165,7 +165,7 @@ type HTTPContent struct {
 // drafts to base with the identity the edge set and the key of the engine the server started, or,
 // when the engine trusts only the edge (atSite), to the site's own https address with the
 // person's cookie alone. ok is false for a draft read at the site when the request names no host
-// to ask. Pure.
+// to ask.
 func DraftsVia(base string, atSite bool, key string, a Asker) (to string, headers map[string]string, ok bool) {
 	switch {
 	case !a.Preview:

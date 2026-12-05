@@ -41,14 +41,14 @@ type Engine struct {
 }
 
 // engineFor is the engine to start beside the server, reading content on port: the program whisk
-// dev downloaded (WHISK_CONTENT_ENGINE), else the one the image carries (engine/content). Pure.
+// dev downloaded (WHISK_CONTENT_ENGINE), else the one the image carries (engine/content).
 func engineFor(getenv func(string) string, root, port, key string) Engine {
 	// doctor: allow W020 the engine beside the server answers the server alone; the app's port is the server's
 	return Engine{Bin: pick(getenv("WHISK_CONTENT_ENGINE") != "", getenv("WHISK_CONTENT_ENGINE"), filepath.Join(root, "engine", "content")), Listen: "127.0.0.1:" + port, Key: key}
 }
 
 // EngineEnv is what the engine is started with beyond the app's own environment (its database,
-// its queue and its service token, which uploads use). Pure.
+// its queue and its service token, which uploads use).
 func EngineEnv(e Engine) []string {
 	return []string{"WHISK_CONTENT_KEY=" + e.Key, "WHISK_CONTENT_LISTEN=" + e.Listen}
 }

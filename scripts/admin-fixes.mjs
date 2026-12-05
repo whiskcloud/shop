@@ -1,5 +1,5 @@
-// Fixes to Medusa's admin dashboard (2.22.2) made as the shop builds it, each a pure change to one
-// of the dashboard's files, applied by the Vite plugin below.
+// Fixes to Medusa's admin dashboard (2.22.2) made as the shop builds it, each a change to one of
+// the dashboard's files, applied by the Vite plugin below.
 //
 // One drawer at a time: the product and promotion lists draw their pages' outlet twice, once in
 // the list's table and once in the layout around it, so Create, Import and Export open as two

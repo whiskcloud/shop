@@ -151,7 +151,7 @@ var (
 )
 
 // Embed is a video block's address as a player: YouTube and Vimeo by the video's id on their
-// privacy-friendly players, a file by its own address (https or this site's). Pure.
+// privacy-friendly players, a file by its own address (https or this site's).
 func Embed(v any) Video {
 	u := strings.TrimSpace(str(v))
 	if m := youTube.FindStringSubmatch(u); m != nil {
@@ -166,7 +166,7 @@ func Embed(v any) Video {
 	return Video{}
 }
 
-// Cells are a table line's cells, split by |, each trimmed. Pure.
+// Cells are a table line's cells, split by |, each trimmed.
 func Cells(line string) []string { return mapOf(strings.Split(line, "|"), strings.TrimSpace) }
 
 var blockName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,60}$`)

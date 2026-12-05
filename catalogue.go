@@ -1,5 +1,5 @@
 // The shop's catalogue, cart, orders and customers as the store API answers them (Medusa's shape),
-// and the pure helpers that show them: prices, variants, lines, sums and addresses. Table-tested
+// and the helpers that show them: prices, variants, lines, sums and addresses. Table-tested
 // (catalogue_test.go).
 package main
 

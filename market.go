@@ -1,6 +1,6 @@
 // Where the shop sells, as far as its pages need it: which market's site a request was made to,
 // read from SHOP_MARKETS ("nz=example.co.nz, au=example.com.au"). Setup and the storefront's own
-// context (shop.go) carry the rest (src/lib/market.ts). Pure; table-tested.
+// context (shop.go) carry the rest (src/lib/market.ts).
 package main
 
 import (

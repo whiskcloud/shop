@@ -1,7 +1,7 @@
 // The shop's storefront context: what Whisk's commerce engine tells the pages about the shop for
 // the site a visitor asked for (commerce/engine api/front.go). An engine inside the app sends it
 // with every request it passes on, as base64url JSON in X-Whisk-Storefront; the engine a server
-// shares among its shops answers it when the front asks (fromEngine, main.go). Pure.
+// shares among its shops answers it when the front asks (fromEngine, main.go).
 package main
 
 import (
