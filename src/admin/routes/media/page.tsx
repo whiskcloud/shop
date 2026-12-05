@@ -1,4 +1,3 @@
-// /app/media: the website's media, in the site editor (src/admin/lib/editor.tsx).
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Photo } from "@medusajs/icons"
 import { Editor } from "../../lib/editor"

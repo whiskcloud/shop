@@ -1,4 +1,3 @@
-// The shop's details on the Store page, always there to change later (src/admin/lib/shop-setup.tsx).
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { ShopSetup } from "../lib/shop-setup"
 

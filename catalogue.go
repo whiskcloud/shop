@@ -1,6 +1,3 @@
-// The shop's catalogue, cart, orders and customers as the store API answers them (Medusa's shape),
-// and the helpers that show them: prices, variants, lines, sums and addresses. Table-tested
-// (catalogue_test.go).
 package main
 
 import (
@@ -12,14 +9,12 @@ import (
 	"time"
 )
 
-// Price is a variant's price for the shop's region.
 type Price struct {
 	Calculated   float64 `json:"calculated_amount"`
 	Original     float64 `json:"original_amount"`
 	CurrencyCode string  `json:"currency_code"`
 }
 
-// Option is a choice a product offers (a size, a colour), and its values.
 type Option struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
@@ -28,7 +23,6 @@ type Option struct {
 	} `json:"values"`
 }
 
-// Variant is one thing a product is sold as.
 type Variant struct {
 	ID              string  `json:"id"`
 	Title           string  `json:"title"`
@@ -43,7 +37,6 @@ type Variant struct {
 	} `json:"options"`
 }
 
-// Category is a product category.
 type Category struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -55,7 +48,6 @@ type Category struct {
 	UpdatedAt   string     `json:"updated_at"`
 }
 
-// Collection is a group of products.
 type Collection struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
@@ -63,7 +55,6 @@ type Collection struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-// Product is a product with what its page shows.
 type Product struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
@@ -81,7 +72,6 @@ type Product struct {
 	UpdatedAt  string     `json:"updated_at"`
 }
 
-// Address is a delivery address, on a cart, an order or a customer.
 type Address struct {
 	ID                string `json:"id,omitempty"`
 	AddressName       string `json:"address_name,omitempty"`
@@ -98,7 +88,6 @@ type Address struct {
 	IsDefaultShipping bool   `json:"is_default_shipping,omitempty"`
 }
 
-// Line is a line of a cart or an order.
 type Line struct {
 	ID            string   `json:"id"`
 	Title         string   `json:"title"`
@@ -116,14 +105,12 @@ type Line struct {
 	} `json:"variant"`
 }
 
-// ShippingMethod is the delivery chosen for a cart or an order.
 type ShippingMethod struct {
 	Name             string  `json:"name"`
 	Amount           float64 `json:"amount"`
 	ShippingOptionID string  `json:"shipping_option_id"`
 }
 
-// PaymentSession is a payment begun with a provider.
 type PaymentSession struct {
 	ID         string         `json:"id"`
 	ProviderID string         `json:"provider_id"`
@@ -131,7 +118,6 @@ type PaymentSession struct {
 	Data       map[string]any `json:"data"`
 }
 
-// Sums are a cart's or an order's totals.
 type Sums struct {
 	ItemTotal        float64  `json:"item_total"`
 	ItemSubtotal     *float64 `json:"item_subtotal"`
@@ -142,7 +128,6 @@ type Sums struct {
 	Total            float64  `json:"total"`
 }
 
-// Cart is the visitor's cart.
 type Cart struct {
 	Sums
 	ID                string           `json:"id"`
@@ -158,7 +143,6 @@ type Cart struct {
 	} `json:"payment_collection"`
 }
 
-// Order is a placed order.
 type Order struct {
 	Sums
 	ID                 string           `json:"id"`
@@ -179,7 +163,6 @@ type Order struct {
 	} `json:"payment_collections"`
 }
 
-// Customer is a signed-in customer.
 type Customer struct {
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
@@ -189,7 +172,6 @@ type Customer struct {
 	Addresses []Address `json:"addresses"`
 }
 
-// ShippingOption is a way the shop delivers to a cart's address.
 type ShippingOption struct {
 	ID     string  `json:"id"`
 	Name   string  `json:"name"`
@@ -200,8 +182,6 @@ type ShippingOption struct {
 	} `json:"type"`
 }
 
-// Money is an amount as the currency's own country writes it: $1,058.00 in Australian dollars on
-// an Australian shop, $10.00 in New Zealand dollars on a New Zealand one, US$10.00 elsewhere.
 func Money(amount float64, currency string) string {
 	c := strings.ToUpper(currency)
 	symbol := map[string]string{"NZD": "$", "AUD": "$", "USD": "US$", "EUR": "€", "GBP": "£"}[c]
@@ -217,8 +197,6 @@ func Money(amount float64, currency string) string {
 	return fmt.Sprintf("%s%s%s.%02d", sign, symbol, whole, cents%100)
 }
 
-// FromPrice is the lowest price among a product's variants, whether it is a sale price, and
-// whether prices vary; false when none has a price.
 type From struct {
 	Amount, Original float64
 	Currency         string
@@ -242,7 +220,6 @@ func FromPrice(variants []Variant) (From, bool) {
 	}, true
 }
 
-// VariantFor is the variant whose options match every choice made, by option id.
 func VariantFor(variants []Variant, chosen map[string]string) (Variant, bool) {
 	return find(variants, func(v Variant) bool {
 		for id, value := range chosen {
@@ -259,13 +236,10 @@ func VariantFor(variants []Variant, chosen map[string]string) (Variant, bool) {
 	})
 }
 
-// InStock says whether a variant can be bought now.
 func InStock(v Variant) bool { return !v.ManageInventory || v.AllowBackorder || v.Inventory > 0 }
 
 var defaultVariant = regexp.MustCompile(`(?i)^default( variant)?$`)
 
-// VariantLabel is a line's variant, worth showing beside its product: not when it only repeats
-// the product's title or is the one variant a product with no options has.
 func VariantLabel(l Line) string {
 	v := strings.TrimSpace(l.VariantTitle)
 	if v == "" || v == strings.TrimSpace(pick(l.ProductTitle != "", l.ProductTitle, l.Title)) || defaultVariant.MatchString(v) {
@@ -274,8 +248,6 @@ func VariantLabel(l Line) string {
 	return v
 }
 
-// LineAmount is a line's amount as the market writes it: with the tax where prices include it,
-// before it where it is added on top.
 func LineAmount(l Line, taxInclusive bool) float64 {
 	if taxInclusive || l.Subtotal == nil {
 		return l.Total
@@ -283,14 +255,10 @@ func LineAmount(l Line, taxInclusive bool) float64 {
 	return *l.Subtotal
 }
 
-// Shown are a cart's or an order's sums as the market writes them.
 type Shown struct {
 	Subtotal, Shipping, Discount, Tax, Total float64
 }
 
-// SumsFor are the sums to show: where prices include the tax, lines and the subtotal carry it and
-// a note under the total says how much was in it; where it is added on top, the subtotal is
-// before it and the tax is its own line above the total.
 func SumsFor(s Sums, taxInclusive bool) Shown {
 	or := func(p *float64, d float64) float64 {
 		if p == nil {
@@ -305,7 +273,6 @@ func SumsFor(s Sums, taxInclusive bool) Shown {
 	}
 }
 
-// AddressFrom is an address from a checkout or account form, or the fields still missing.
 func AddressFrom(form url.Values, country string) (Address, []string) {
 	f := func(k string) string { return strings.TrimSpace(form.Get(k)) }
 	a := Address{
@@ -321,7 +288,6 @@ func AddressFrom(form url.Values, country string) (Address, []string) {
 	return a, nil
 }
 
-// Plain is an address as the API takes it on a cart: only the fields of the address itself.
 func (a Address) Plain() Address {
 	a.ID, a.AddressName, a.IsDefaultShipping = "", "", false
 	return a
@@ -329,7 +295,6 @@ func (a Address) Plain() Address {
 
 var localPath = regexp.MustCompile(`^/[^/\\]`)
 
-// SafeReturn is where a form may send someone after it: a path on this shop, never another site.
 func SafeReturn(to, fallback string) string {
 	if to == "/" || localPath.MatchString(to) {
 		return to
@@ -341,7 +306,6 @@ const minPassword = 10
 
 var emailShape = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
-// PasswordProblem is what is wrong with a new password, or "".
 func PasswordProblem(p string) string {
 	if len([]rune(p)) < minPassword {
 		return fmt.Sprintf("Use at least %d characters for the password.", minPassword)
@@ -349,7 +313,6 @@ func PasswordProblem(p string) string {
 	return ""
 }
 
-// RegisterProblem is what is wrong with a new account's details, or "".
 func RegisterProblem(email, password, first, last string) string {
 	switch {
 	case !emailShape.MatchString(email):
@@ -360,7 +323,6 @@ func RegisterProblem(email, password, first, last string) string {
 	return PasswordProblem(password)
 }
 
-// OrderStatus is where an order is, as its customer reads it.
 func OrderStatus(o Order) string {
 	switch {
 	case o.Status == "canceled":
@@ -375,7 +337,6 @@ func OrderStatus(o Order) string {
 	return "Being prepared"
 }
 
-// AwaitingTransfer says whether an order waits on a bank transfer the customer is shown how to make.
 func AwaitingTransfer(o Order, bank *BankAccount) bool {
 	var providers []string
 	for _, c := range o.PaymentCollections {
@@ -386,7 +347,6 @@ func AwaitingTransfer(o Order, bank *BankAccount) bool {
 	return len(providers) > 0 && providers[0] == "pp_system_default" && bank != nil && o.PaymentStatus != "captured" && o.Status != "canceled"
 }
 
-// ActiveSession is the cart's payment begun and not cancelled, if any.
 func ActiveSession(c Cart) (PaymentSession, bool) {
 	if c.PaymentCollection == nil {
 		return PaymentSession{}, false
@@ -394,7 +354,6 @@ func ActiveSession(c Cart) (PaymentSession, bool) {
 	return find(c.PaymentCollection.Sessions, func(s PaymentSession) bool { return s.Status != "canceled" })
 }
 
-// Count is how many things are in a cart.
 func Count(c Cart) int {
 	n := 0
 	for _, l := range c.Items {
@@ -403,7 +362,6 @@ func Count(c Cart) int {
 	return n
 }
 
-// TopCategories are the categories the header lists: the top level, in their order, at most 12.
 func TopCategories(all []Category) []Category {
 	top := filter(all, func(c Category) bool { return c.Parent == "" })
 	for i := 1; i < len(top); i++ {
@@ -414,7 +372,6 @@ func TopCategories(all []Category) []Category {
 	return top[:min(12, len(top))]
 }
 
-// DateIn is a time as the market writes a date, in its time zone: 16 Nov 2026.
 func DateIn(s, zone string) string {
 	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil {
@@ -426,9 +383,6 @@ func DateIn(s, zone string) string {
 	return t.Format("2 Jan 2006")
 }
 
-// ShopAddress is a shop page's one address, without a last slash, and the product list at
-// /products (/shop, its other address, goes there); "" when the path is its own. The website's
-// pages keep the address each was given.
 var shopPages = regexp.MustCompile(`^/(products|categories|collections|search|cart|checkout|account|order)(/[^/]|$)`)
 
 func ShopAddress(p string) string {
@@ -445,13 +399,11 @@ func ShopAddress(p string) string {
 	return ""
 }
 
-// Pager is a list's place among its pages.
 type Pager struct {
 	Page, Pages int
 	Prev, Next  string
 }
 
-// PagerFor is the pages of a list of count things at perPage, at page, with the address of each.
 func PagerFor(base url.URL, count, page, perPage int) Pager {
 	pages := max(1, (count+perPage-1)/perPage)
 	at := func(n int) string {
@@ -465,7 +417,6 @@ func PagerFor(base url.URL, count, page, perPage int) Pager {
 	return Pager{Page: page, Pages: pages, Prev: pick(page > 1, at(page-1), ""), Next: pick(page < pages, at(page+1), "")}
 }
 
-// PageNumber is the page asked for in ?page=, at least 1.
 func PageNumber(q url.Values) int {
 	var n int
 	if _, err := fmt.Sscan(q.Get("page"), &n); err != nil || n < 1 {
@@ -474,8 +425,6 @@ func PageNumber(q url.Values) int {
 	return n
 }
 
-// OptionAmount is what a way of delivering costs: its price for this cart when the shop
-// worked one out, else its set amount.
 func OptionAmount(o ShippingOption) float64 {
 	if o.Price != nil {
 		return o.Price.Calculated
@@ -483,7 +432,6 @@ func OptionAmount(o ShippingOption) float64 {
 	return o.Amount
 }
 
-// AddressLabel names a saved address in a list: its name, street and town, those it has.
 func AddressLabel(a Address) string {
 	return strings.Join(filter([]string{a.AddressName, a.Address1, a.City}, func(s string) bool { return s != "" }), ", ")
 }

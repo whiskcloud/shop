@@ -1,6 +1,3 @@
-// The checkout's payment fields (theme/pages/checkout.html). Card details go straight to Stripe
-// from its own field, never through the shop. PayPal's buttons approve the order the shop made;
-// the shop then completes it.
 const sf = document.getElementById("stripe-form")
 if (sf && window.Stripe) {
   const stripe = window.Stripe(sf.dataset.key)

@@ -1,5 +1,3 @@
-// The switch between Stripe's live and test modes, on the admin's Store page, when the shop has
-// test keys beside its own (src/api/admin/whisk/stripe).
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { Container, Heading, Label, Switch, Text } from "@medusajs/ui"
 import { useEffect, useState } from "react"

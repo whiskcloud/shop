@@ -1,5 +1,3 @@
-// What a page tells search engines and link previews: its one address, its picture, and the
-// structured data (schema.org) for the business, the site, the trail to the page and a product.
 package main
 
 import (
@@ -11,14 +9,11 @@ import (
 	"strings"
 )
 
-// CanonicalURL is a page's address as search engines should list it: its path, with the page
-// number of a list past its first page and nothing else of the query.
 func CanonicalURL(origin string, u url.URL) string {
 	n, err := strconv.Atoi(u.Query().Get("page"))
 	return origin + u.Path + pick(err == nil && n > 1, fmt.Sprintf("?page=%d", n), "")
 }
 
-// AbsoluteURL is an address on this site, made whole; "" for none.
 func AbsoluteURL(origin, u string) string {
 	if u == "" {
 		return ""
@@ -34,8 +29,6 @@ func AbsoluteURL(origin, u string) string {
 	return base.ResolveReference(ref).String()
 }
 
-// ShareImage is a picture to show beside a link: whole, and a picture stored on Whisk as a 1200 px
-// JPEG on this site's address, which every site that previews links reads.
 func ShareImage(origin, u string) string {
 	if at := strings.Index(u, "/.whisk/img/"); at >= 0 {
 		base, _, _ := strings.Cut(u[at:], "?")
@@ -44,8 +37,6 @@ func ShareImage(origin, u string) string {
 	return AbsoluteURL(origin, u)
 }
 
-// FirstPicture is the first picture in a page's blocks (a hero's, a picture's, a column's), for a
-// page that names none to show beside links.
 func FirstPicture(v any) string { return firstPicture(v, 0) }
 
 func firstPicture(v any, depth int) string {
@@ -83,8 +74,6 @@ func firstPicture(v any, depth int) string {
 	return ""
 }
 
-// sortedKeys are a block's keys in the order the editor wrote them is lost in Go's maps, so they
-// go in a fixed order: a block's own pictures before its items'.
 func sortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -98,7 +87,6 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-// WithTax is a price with the market's tax in it, as search engines show prices to shoppers.
 func WithTax(amount float64, m Market) float64 {
 	if m.TaxInclusive {
 		return amount
@@ -108,7 +96,6 @@ func WithTax(amount float64, m Market) float64 {
 
 const ld = "https://schema.org"
 
-// SiteLD is the business and its site, on the home page.
 func SiteLD(origin, name string) []map[string]any {
 	return []map[string]any{
 		{"@context": ld, "@type": "Organization", "@id": origin + "/#organization", "name": name, "url": origin + "/"},
@@ -116,13 +103,11 @@ func SiteLD(origin, name string) []map[string]any {
 	}
 }
 
-// Crumb is a step on the trail from the home page to a page.
 type Crumb struct {
 	Name string
 	Path string
 }
 
-// BreadcrumbLD is the trail from the home page to this one.
 func BreadcrumbLD(origin string, crumbs []Crumb) map[string]any {
 	items := make([]map[string]any, 0, len(crumbs))
 	for i, c := range crumbs {
@@ -131,7 +116,6 @@ func BreadcrumbLD(origin string, crumbs []Crumb) map[string]any {
 	return map[string]any{"@context": ld, "@type": "BreadcrumbList", "itemListElement": items}
 }
 
-// ProductLD is a product: its brand is the one in its metadata (brand), else the shop's own name.
 func ProductLD(p Product, origin, shop string, m Market, sku string) map[string]any {
 	u := origin + "/products/" + p.Handle
 	sources := mapOf(p.Images, func(i struct {
@@ -170,11 +154,8 @@ func ProductLD(p Product, origin, shop string, m Market, sku string) map[string]
 	return out
 }
 
-// titleMax is about what search results show of a title.
 const titleMax = 60
 
-// TitleWithName is a page's whole <title>: its own and the shop's name, or its own alone when both
-// together are longer than search results show.
 func TitleWithName(title, name string) string {
 	switch whole := title + " | " + name; {
 	case title == "":
@@ -189,9 +170,6 @@ const descriptionMax = 155
 
 var sitemapLine = regexp.MustCompile(`(?i)^\s*sitemap\s*:`)
 
-// ListDescription is a list of products' description when none is written: what it holds, by the
-// first products' names, cut at a whole name (or a word) to at most 155 characters, ending
-// "and more.".
 func ListDescription(what string, titles []string, name string) string {
 	const more = " and more."
 	lead := what + " at " + name
@@ -213,13 +191,6 @@ func ListDescription(what string, titles []string, name string) string {
 	return strings.TrimRight(cut, ",:") + more
 }
 
-// RobotsTxt is the website's own robots.txt first when it has one (without its sitemap lines,
-// which name the old site's sitemap), then the shop's lines, which keep crawlers out of the cart,
-// checkout, account and admin (those addresses and what is under them, not a page such as
-// /checkout-guide), let them read the pictures and other files Whisk serves (/.whisk/img/<id>?w=…,
-// which a site's own `Disallow: /*?` would otherwise keep out; the longer rule wins) and the
-// pictures the editor serves (under the `Disallow: /cms` that keeps the editor out), and name the
-// one sitemap of both.
 func RobotsTxt(origin, own string) string {
 	shop := []string{"User-agent: *", "Allow: /.whisk/", "Allow: /cms/api/media/file/"}
 	for _, p := range []string{"/cart", "/checkout", "/account"} {

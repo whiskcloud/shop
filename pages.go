@@ -1,5 +1,3 @@
-// The shop's pages, each a function from the visit to an Answer. The frame around each page
-// (theme/shop.html) is drawn by the shell (main.go) from the Answer's Frame.
 package main
 
 import (
@@ -10,7 +8,6 @@ import (
 
 const perPage = 24
 
-// Grid is a page of products and where it is among the pages.
 type Grid struct {
 	Products []Product
 	Pager    Pager
@@ -28,9 +25,6 @@ func titles(ps []Product) []string {
 	return mapOf(ps[:min(6, len(ps))], func(p Product) string { return p.Title })
 }
 
-// ContentPage draws the website's page at the address, from the editor. The home page is the
-// editor's page at /, and the shop's list until there is one. A page asked for without, or with,
-// its last slash goes to the address it has.
 func ContentPageAt(v Visitor) (Answer, error) {
 	p := v.URL.Path
 	found, ok, err := v.Content.PageAt(v.Ctx, v.Ask, p)
@@ -54,8 +48,6 @@ func ContentPageAt(v Visitor) (Answer, error) {
 	}}, nil
 }
 
-// resolve is a page's blocks with what each needs from the shop read into it: a products block
-// gets its products. The blocks given are not changed.
 func (v Visitor) resolve(layout []Block) []Block {
 	return mapOf(layout, func(b Block) Block {
 		if b["blockType"] != "products" {
@@ -70,8 +62,6 @@ func (v Visitor) resolve(layout []Block) []Block {
 	})
 }
 
-// productsBlock are the products a products block shows: the newest, or a collection's or a
-// category's; none when the shop cannot say.
 func (v Visitor) productsBlock(b Block) []Product {
 	limit := 8
 	if n, ok := b["limit"].(float64); ok && n >= 1 {
@@ -100,9 +90,6 @@ func (v Visitor) productsBlock(b Block) []Product {
 	return list
 }
 
-// ShopHome is every product, a page at a time: the list at /products, and the home page until the
-// website has one. The list's search details are the team's (Shop in search), else made from what
-// it holds; the home page's are the home page's own.
 func ShopHome(v Visitor, heading string) (Answer, error) {
 	g, err := v.grid(ProductQuery{}, "No products yet.")
 	if err != nil {
@@ -116,7 +103,6 @@ func ShopHome(v Visitor, heading string) (Answer, error) {
 	}}, nil
 }
 
-// ProductView is what a product's page reads.
 type ProductView struct {
 	Product   Product
 	Story     []Block
@@ -124,23 +110,19 @@ type ProductView struct {
 	Variant   *Variant
 	Available bool
 	From      *From
-	PriceInc  float64 // the price with the tax, where prices are shown before it
+	PriceInc  float64
 	FewLeft   int
 	Added     bool
 	Failed    string
 	Return    string
 }
 
-// ProductPageAt is one page per product: its price, options and stock from the shop, read live,
-// and its story from the editor's product page of the same handle, when it has one, with its
-// search details.
 func ProductPageAt(v Visitor, handle string) (Answer, error) {
 	p, ok, err := v.API.Product(v.Ctx, handle)
 	if err != nil || !ok {
 		return pick(err == nil, notFound(), Answer{}), err
 	}
 	story, _, _ := v.Content.ProductPage(v.Ctx, v.Ask, handle)
-	// The choice for each option: from the address (?option_<id>=value), else the first value.
 	chosen := map[string]string{}
 	for _, o := range p.Options {
 		first := ""
@@ -193,9 +175,6 @@ func ProductPageAt(v Visitor, handle string) (Answer, error) {
 	}}, nil
 }
 
-// CategoryPage is a category's products, a page at a time, with its subcategories. Its search
-// details are the team's (Menu, Shop in search), else its own description, else made from what
-// it holds.
 func CategoryPage(v Visitor, path string) (Answer, error) {
 	parts := filter(strings.Split(path, "/"), func(s string) bool { return s != "" })
 	if len(parts) == 0 {
@@ -226,7 +205,6 @@ func CategoryPage(v Visitor, path string) (Answer, error) {
 	}}, nil
 }
 
-// CollectionPage is a collection's products, a page at a time.
 func CollectionPage(v Visitor, handle string) (Answer, error) {
 	c, ok, err := v.API.CollectionByHandle(v.Ctx, handle)
 	if err != nil || !ok {
@@ -241,7 +219,6 @@ func CollectionPage(v Visitor, handle string) (Answer, error) {
 	}}, nil
 }
 
-// SearchPage is the products that match what was typed.
 func SearchPage(v Visitor) (Answer, error) {
 	q := truncate(strings.TrimSpace(v.Q("q")), 100)
 	g := Grid{Empty: "Type what you're looking for.", Pager: Pager{Page: 1, Pages: 1}}
@@ -254,7 +231,6 @@ func SearchPage(v Visitor) (Answer, error) {
 	return Answer{Page: "search", Data: map[string]any{"Q": q, "Grid": g}, Frame: Frame{Title: pick(q != "", "Search: "+q, "Search"), Noindex: true}}, nil
 }
 
-// CartPage is the visitor's cart.
 func CartPage(v Visitor) (Answer, error) {
 	c, _, err := v.API.Cart(v.Ctx, v.Cart)
 	if err != nil {
@@ -263,7 +239,6 @@ func CartPage(v Visitor) (Answer, error) {
 	return Answer{Page: "cart", Data: map[string]any{"Cart": c, "Failed": v.Q("error")}, Frame: Frame{Title: "Cart", Noindex: true}}, nil
 }
 
-// CheckoutView is what the checkout reads: each step, done or to do.
 type CheckoutView struct {
 	Cart         Cart
 	Customer     *Customer
@@ -274,7 +249,7 @@ type CheckoutView struct {
 	DeliveryDone bool
 	Methods      []PaymentMethod
 	Session      *PaymentSession
-	Paying       string // the provider whose own fields show: pp_stripe_stripe or pp_paypal_paypal
+	Paying       string
 	StripeKey    string
 	StripeReturn string
 	Prefill      *Address
@@ -282,8 +257,6 @@ type CheckoutView struct {
 	SavedChosen  string
 }
 
-// CheckoutPage is the checkout: contact and delivery, the delivery method, then payment. A shop
-// whose setup is not done takes no orders; the cart says so.
 func CheckoutPage(v Visitor) (Answer, error) {
 	if v.Shop.Closed() {
 		return redirect("/cart"), nil
@@ -335,23 +308,20 @@ func CheckoutPage(v Visitor) (Answer, error) {
 	return Answer{Page: "checkout", Data: view, Frame: Frame{Title: "Checkout", Noindex: true}}, nil
 }
 
-// AccountView is what the account page reads.
 type AccountView struct {
 	Customer    *Customer
 	Orders      []Order
 	Failed      string
 	Return      string
-	Step        string // email, code, password or register, while signed out
+	Step        string
 	Email       string
 	FirstName   string
 	LastName    string
-	Editing     string // an address's id, or new
+	Editing     string
 	EditAddress *Address
 	MinPassword int
 }
 
-// AccountPage is the customer's account. Signed out: sign in with an emailed code (the default),
-// with a password, or open an account. Signed in: orders, saved addresses and details.
 func AccountPage(v Visitor) (Answer, error) {
 	me, signedIn, err := v.API.Me(v.Ctx)
 	if err != nil {
@@ -371,14 +341,11 @@ func AccountPage(v Visitor) (Answer, error) {
 	return Answer{Page: "account", Data: view, Frame: Frame{Title: "Account", Noindex: true}}, nil
 }
 
-// PasswordPage sets a password. Without a token: ask for the emailed link. With one (from that
-// email): choose the new password.
 func PasswordPage(v Visitor) (Answer, error) {
 	return Answer{Page: "password", Data: map[string]any{"Token": v.Q("token"), "Email": v.Q("email"), "Failed": v.Q("error"), "Sent": v.Q("sent") != "", "MinPassword": minPassword},
 		Frame: Frame{Title: "Password", Noindex: true}}, nil
 }
 
-// MyOrderPage is one of the signed-in customer's orders.
 func MyOrderPage(v Visitor, id string) (Answer, error) {
 	me, signedIn, err := v.API.Me(v.Ctx)
 	if err != nil {
@@ -394,7 +361,6 @@ func MyOrderPage(v Visitor, id string) (Answer, error) {
 	return Answer{Page: "my-order", Data: o, Frame: Frame{Title: fmt.Sprintf("Order %d", o.DisplayID), Noindex: true}}, nil
 }
 
-// OrderPage is where a customer lands after placing an order.
 func OrderPage(v Visitor, id string) (Answer, error) {
 	o, ok, err := v.API.Order(v.Ctx, id)
 	if err != nil || !ok {
@@ -403,8 +369,6 @@ func OrderPage(v Visitor, id string) (Answer, error) {
 	return Answer{Page: "order", Data: o, Frame: Frame{Title: fmt.Sprintf("Order %d", o.DisplayID), Noindex: true}}, nil
 }
 
-// StripeReturn is where Stripe sends the customer back after the payment (and any bank check):
-// the order is placed if Stripe says they paid.
 func StripeReturn(v Visitor) (Answer, error) {
 	if v.Cart == "" {
 		return Answer{Status: http.StatusFound, Location: "/account"}, nil
@@ -415,8 +379,6 @@ func StripeReturn(v Visitor) (Answer, error) {
 	return v.complete("/checkout?pay=1", http.StatusFound)
 }
 
-// WindcaveReturn is where Windcave sends the customer back: the order is placed if Windcave says
-// they paid.
 func WindcaveReturn(v Visitor) (Answer, error) {
 	if v.Cart == "" {
 		return Answer{Status: http.StatusFound, Location: "/account"}, nil
@@ -430,8 +392,6 @@ func WindcaveReturn(v Visitor) (Answer, error) {
 	return Answer{Status: http.StatusFound, Location: "/checkout?error=" + queryEscape("Your card was declined. Try again or pay another way.")}, nil
 }
 
-// complete places the order and goes to it, or back to back with why it was refused. A placed
-// order's cart is gone.
 func (v Visitor) complete(back string, status int) (Answer, error) {
 	o, why, err := v.API.Complete(v.Ctx, v.Cart)
 	switch {
@@ -443,10 +403,8 @@ func (v Visitor) complete(back string, status int) (Answer, error) {
 	return Answer{Status: status, Location: "/order/" + pathEscape(o.ID), Cookies: []*http.Cookie{dropCart()}}, nil
 }
 
-// SitemapPage is the website's pages (from the editor), the product list, every category and
-// collection, and every product, read a page at a time so a large catalogue is not held at once.
 func SitemapPage(v Visitor) (Answer, error) {
-	const most = 50_000 // one sitemap file holds at most this many addresses
+	const most = 50_000
 	site, err := v.Content.Listed(v.Ctx, v.Ask)
 	if err != nil {
 		return Answer{}, err
@@ -467,8 +425,6 @@ func SitemapPage(v Visitor) (Answer, error) {
 	return Answer{Status: http.StatusOK, Data: SitemapXML(v.Origin, entries[:min(most, len(entries))])}, nil
 }
 
-// ShopSitemap is every address the shop lists for search engines: until the website has a home
-// page, the shop's list is the address's home too.
 func ShopSitemap(site []ContentPage, products, cats, cols []map[string]any) []SitemapEntry {
 	out := []SitemapEntry{}
 	if !some(site, func(p ContentPage) bool { return p.Path == "/" }) {

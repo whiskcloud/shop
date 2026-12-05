@@ -1,16 +1,3 @@
-// The shop's front: one Go process beside Whisk's commerce engine, which answers the shop's API.
-// It serves the shop's pages, drawn from the theme (theme/) with the shop's API and the site
-// content engine's content, the site editor (Whisk's content engine, which it starts beside it off
-// Whisk's machines, editor.go), a moved website's old addresses and the shop's files. `server
-// migrate` is the migrate step. What it does with each request is decided by Decide (route.go) and, for
-// the shop's own pages, by the routes below; this file carries the decisions out.
-//
-// In production the engine the app's machine shares among its shops answers the API, named in
-// WHISK_COMMERCE_URL: the edge sends the API there and everything else here, on the app's port,
-// and the front asks the engine for the storefront's context itself. Elsewhere (a preview, or
-// whisk dev) the engine Whisk put in the image (engine/engine) or whisk dev downloaded
-// (WHISK_COMMERCE_ENGINE) answers on PORT and passes every other request to the front here, on
-// SHOP_FRONT_PORT, with the storefront's context.
 package main
 
 import (
@@ -30,22 +17,20 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	_ "time/tzdata" // the market's time zone, in an image with no zone files
+	_ "time/tzdata"
 
 	"html/template"
 )
 
-// Config is what the front reads from its environment and its folder, once, at start.
 type Config struct {
-	Port      string // the app's port, where the edge or the engine beside the front reaches it
-	FrontPort string // the front's own port beside an engine inside the app
-	Root      string
-	Content   string // the site editor's address
-	CMSPort   string
-	// Whisk's content engine answers the site: drafts are read through the site's own address.
+	Port         string
+	FrontPort    string
+	Root         string
+	Content      string
+	CMSPort      string
 	DraftsAtSite bool
-	Engine       string // the shared engine's address (WHISK_COMMERCE_URL), or ""
-	EngineBin    string // the engine inside the app, when there is no shared one
+	Engine       string
+	EngineBin    string
 	App          string
 	Markets      [][2]string
 	Develop      bool
@@ -75,11 +60,11 @@ type front struct {
 	theme      func() (Theme, error)
 	content    Content
 	editor     http.Handler
-	engineHere bool // the front started the content engine, so it is ready once the engine answers
+	engineHere bool
 	robots     string
 	client     *http.Client
 	routes     *http.ServeMux
-	asked      sync.Map // the shared engine's context per host: kept half a minute
+	asked      sync.Map
 }
 
 func main() {
@@ -130,7 +115,6 @@ func run() error {
 	case cfg.Engine != "":
 		return serve(ctx, "0.0.0.0:"+cfg.Port, withHealth(f, f.ready))
 	case isFile(cfg.EngineBin):
-		// The front answers the engine alone, on this machine; the engine's end is the app's.
 		done := make(chan error, 1)
 		go func() { done <- serve(ctx, "127.0.0.1:"+cfg.FrontPort, withHealth(f, f.ready)) }()
 		cmd := exec.CommandContext(ctx, cfg.EngineBin, "serve")
@@ -170,7 +154,7 @@ func requestOf(r *http.Request) Request {
 	for k, v := range r.Header {
 		h[strings.ToLower(k)] = strings.Join(v, ",")
 	}
-	h["host"] = r.Host // Go keeps it out of the headers; a draft is read at the site's own address
+	h["host"] = r.Host
 	return Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Headers: h}
 }
 
@@ -185,7 +169,6 @@ func writeError(w http.ResponseWriter, status int, code, message, fix string) {
 }
 
 func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// The storefront's context comes only from the engine beside the front, never from a browser.
 	sent := r.Header.Get(storefrontHeader)
 	r.Header.Del(storefrontHeader)
 	req := requestOf(r)
@@ -223,9 +206,6 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type shopKey struct{}
 
-// ready answers the platform's health check: the pages are ready once the content engine answers,
-// when the front started it, so a visitor waking the shop waits at the edge rather than meeting a
-// page the engine did not answer in time.
 func (f *front) ready(w http.ResponseWriter, r *http.Request) {
 	if f.engineHere {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -244,9 +224,6 @@ func (f *front) ready(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, `{"ok":true}`)
 }
 
-// storefront is the shop's context for this request: from the engine beside the front, or asked of
-// the shared engine for the site the visitor came to, kept half a minute (the engine reads its own
-// once a minute), and the last answer while it does not answer.
 func (f *front) storefront(ctx context.Context, req Request, sent string) (Storefront, bool) {
 	if f.cfg.Engine == "" {
 		return StorefrontFrom(sent)
@@ -288,9 +265,6 @@ func (f *front) storefront(ctx context.Context, req Request, sent string) (Store
 	return s, true
 }
 
-// admin serves the admin's built screens (public/admin): a built file as it is, kept a year since
-// a new build names its files anew, and the admin's page for any other address under /app, never
-// kept, so a new build shows at once.
 func (f *front) admin(w http.ResponseWriter, r *http.Request) {
 	root := filepath.Join(f.cfg.Root, "public", "admin")
 	w.Header().Set("vary", "Origin, Cache-Control")
@@ -338,8 +312,6 @@ func sendFile(w http.ResponseWriter, r *http.Request, f StaticFile) {
 	}
 }
 
-// origin is the address the browser used. Only Whisk's edge reaches the app, and only for the
-// app's own names, so the forwarded host and protocol are trusted.
 func origin(r *http.Request) string {
 	proto := pick(r.Header.Get("x-forwarded-proto") != "", r.Header.Get("x-forwarded-proto"), "http")
 	host := pick(r.Header.Get("x-forwarded-host") != "", r.Header.Get("x-forwarded-host"), r.Host)
@@ -347,10 +319,8 @@ func origin(r *http.Request) string {
 	return proto + "://" + strings.TrimSpace(first)
 }
 
-// handler is a page or form of the shop.
 type handler func(v Visitor) (Answer, error)
 
-// shopRoutes are the shop's own pages and forms; any other address is the website's page there.
 func (f *front) shopRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	page := func(pattern string, h handler) { mux.Handle(pattern, f.serveShop(h)) }
@@ -404,7 +374,6 @@ func (f *front) shopRoutes() *http.ServeMux {
 	return mux
 }
 
-// serveShop runs a page or form of the shop for this request and writes its Answer.
 func (f *front) serveShop(h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		shop, _ := r.Context().Value(shopKey{}).(Storefront)
@@ -445,8 +414,6 @@ func (f *front) visitor(r *http.Request, shop Storefront) Visitor {
 	}
 }
 
-// write writes an Answer: the cookies the API set and the shop's own, then a redirect, JSON, the
-// sitemap or a page in its frame.
 func (f *front) write(w http.ResponseWriter, r *http.Request, v Visitor, a Answer) {
 	for _, c := range v.API.SetCookies() {
 		w.Header().Add("set-cookie", c)
@@ -487,8 +454,6 @@ func (f *front) write(w http.ResponseWriter, r *http.Request, v Visitor, a Answe
 		return
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	// Pages with a person's own things (a cart, an account) or drafts are never kept; the edge keeps
-	// a few minutes of the rest.
 	w.Header().Set("cache-control", pick(a.Frame.Noindex || v.Ask.Preview || IsStaff(requestOf(r).Headers), "private, no-store", "public, max-age=300"))
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
@@ -496,8 +461,6 @@ func (f *front) write(w http.ResponseWriter, r *http.Request, v Visitor, a Answe
 	}
 }
 
-// view is what the frame reads: the page's own, with the menus, the cart's count, the top
-// categories and the home page's picture, read side by side.
 func (f *front) view(v Visitor, a Answer, theme Theme) View {
 	var (
 		wg      sync.WaitGroup
@@ -519,8 +482,6 @@ func (f *front) view(v Visitor, a Answer, theme Theme) View {
 	return BuildView(v, a, ViewParts{Cart: cart, Categories: cats, Menus: menus, Home: home, HasHome: hasHome, CSS: theme.CSS()})
 }
 
-// oneMoment is the page shown when a page fails. It uses no theme, menus or shop, which may be
-// what failed, and tries again by itself.
 func (f *front) oneMoment(w http.ResponseWriter, err error) {
 	slog.Error("page failed", "error", err.Error())
 	w.Header().Set("content-type", "text/html; charset=utf-8")
@@ -532,7 +493,6 @@ func (f *front) oneMoment(w http.ResponseWriter, err error) {
 
 const oneMomentPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15"><title>One moment</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;padding:16px;text-align:center}</style></head><body><main><h1>One moment</h1><p>The shop is busy. This page tries again by itself.</p><p><a href="/products">Back to the shop</a></p></main></body></html>`
 
-// ViewParts are what the frame reads besides the page: read side by side for each page.
 type ViewParts struct {
 	Cart       Cart
 	Categories []Category
@@ -542,7 +502,6 @@ type ViewParts struct {
 	CSS        template.CSS
 }
 
-// BuildView is what the frame and a page read, from the page's Answer and the frame's parts.
 func BuildView(v Visitor, a Answer, p ViewParts) View {
 	fr := a.Frame
 	image := fr.Image
@@ -569,14 +528,11 @@ func BuildView(v Visitor, a Answer, p ViewParts) View {
 	}
 }
 
-// jsonLD is structured data for a <script type="application/ld+json">, with < escaped.
 func jsonLD(d any) template.JS {
 	b, _ := json.Marshal(d)
-	return template.JS(strings.ReplaceAll(string(b), "<", `<`)) //nolint:gosec // JSON from the shop's own values, < escaped
+	return template.JS(strings.ReplaceAll(string(b), "<", `<`)) //nolint:gosec
 }
 
-// withHealth is the server's handler with the platform's health check routed by name, as the
-// manifest's health.path says; the handler answers everything else.
 func withHealth(h http.Handler, ready http.HandlerFunc) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/ready", ready)
@@ -584,12 +540,6 @@ func withHealth(h http.Handler, ready http.HandlerFunc) *http.ServeMux {
 	return mux
 }
 
-// migrate is the migrate step (whisk.yaml): the shop's migrations and setup, which Whisk's
-// commerce engine makes itself as it opens the shop where its node's engine answers it
-// (WHISK_COMMERCE_URL), and the engine in the image (a preview's) or the one whisk dev downloaded
-// makes here. It runs with the direct database connection, before traffic moves to the new
-// version; SHOP_STEP tells the engine it signs nothing here. The site editor's tables are the
-// content engine's, which makes and moves them itself.
 func migrate(ctx context.Context, cfg Config) error {
 	if cfg.Engine != "" {
 		slog.Info("Whisk's commerce engine migrates and sets up the shop as it opens it.")
@@ -598,7 +548,7 @@ func migrate(ctx context.Context, cfg Config) error {
 	if !isFile(cfg.EngineBin) {
 		return fmt.Errorf("whisk's commerce engine is not at %s, and WHISK_COMMERCE_URL names none: run the shop with whisk dev, which downloads it, or deploy it with whisk deploy", cfg.EngineBin)
 	}
-	cmd := exec.CommandContext(ctx, cfg.EngineBin, "migrate") //nolint:gosec // the engine Whisk put in the image or whisk dev downloaded
+	cmd := exec.CommandContext(ctx, cfg.EngineBin, "migrate") //nolint:gosec
 	cmd.Env = append(os.Environ(), "SHOP_STEP=migrate")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()

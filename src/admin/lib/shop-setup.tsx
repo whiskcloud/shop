@@ -1,7 +1,3 @@
-// The shop's setup card: what the shop still needs before it takes orders, and the business's own
-// details, entered here (src/api/admin/whisk/setup, src/lib/shop-setup.ts). Above the orders it
-// shows only while something required is missing; on the Store page it is always there, to change
-// the details later.
 import { Badge, Button, Container, Heading, Input, Label, Text } from "@medusajs/ui"
 import { useEffect, useState } from "react"
 

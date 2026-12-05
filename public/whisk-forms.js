@@ -1,7 +1,3 @@
-// Forms post to /forms/<name>, which Whisk's edge guards with a proof-of-work challenge (Altcha,
-// contract/errors.md CHALLENGE_REQUIRED): before a form is sent, ask the edge for a challenge,
-// solve it, and send the answer in the `altcha` field. The visitor sees only a moment's wait.
-// Loaded by every page (src/layouts/Shop.astro).
 document.addEventListener("submit", async (e) => {
   const form = e.target;
   if (!(form instanceof HTMLFormElement) || form.dataset.solved) return;
@@ -26,7 +22,6 @@ document.addEventListener("submit", async (e) => {
       }
     }
   } catch {
-    // Sent as is: the edge answers with its own challenge page.
   }
   form.dataset.solved = "1";
   buttons.forEach((b) => (b.disabled = false));

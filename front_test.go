@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// fakeEngine answers the store API as the commerce engine does, from fixtures. A request with the
-// cookie signed=1 is a signed-in customer's.
 func fakeEngine(t *testing.T) *httptest.Server {
 	t.Helper()
 	price := map[string]any{"calculated_amount": 25, "original_amount": 25, "currency_code": "usd"}
@@ -94,7 +92,6 @@ func fakeEngine(t *testing.T) *httptest.Server {
 	}))
 }
 
-// fakeCMS answers the content API with no pages, so the shop's own pages show.
 func fakeCMS() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/json")
@@ -128,7 +125,6 @@ func testFront(t *testing.T) (*front, string) {
 	return f, base64.RawURLEncoding.EncodeToString(sf)
 }
 
-// Every page the shop draws renders through the theme with a catalogue, a cart and a customer.
 func TestPagesRender(t *testing.T) {
 	f, sf := testFront(t)
 	cases := []struct {
@@ -185,8 +181,6 @@ func TestPagesRender(t *testing.T) {
 	}
 }
 
-// A browser cannot send the storefront's context: the front drops the header it did not get from
-// the engine beside it, so a page without one is the shop's one-moment answer.
 func TestStorefrontOnlyFromEngine(t *testing.T) {
 	f, _ := testFront(t)
 	r := httptest.NewRequest(http.MethodGet, "/products", nil)
@@ -198,7 +192,6 @@ func TestStorefrontOnlyFromEngine(t *testing.T) {
 	}
 }
 
-// The forms answer with where to go next, the cookies to keep and what the shop refused.
 func TestForms(t *testing.T) {
 	f, sf := testFront(t)
 	cases := []struct {

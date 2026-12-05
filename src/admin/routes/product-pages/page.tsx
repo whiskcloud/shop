@@ -1,4 +1,3 @@
-// /app/product-pages: the website's product pages, in the site editor (src/admin/lib/editor.tsx).
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Swatch } from "@medusajs/icons"
 import { Editor } from "../../lib/editor"

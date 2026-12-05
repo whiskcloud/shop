@@ -1,4 +1,3 @@
-// Small helpers for working with slices as values: none changes what it is given.
 package main
 
 func mapOf[T, U any](xs []T, f func(T) U) []U {
@@ -49,7 +48,6 @@ func uniq[T comparable](xs []T) []T {
 	})
 }
 
-// pick is yes when cond holds, else no.
 func pick[T any](cond bool, yes, no T) T {
 	if cond {
 		return yes
@@ -57,7 +55,6 @@ func pick[T any](cond bool, yes, no T) T {
 	return no
 }
 
-// withMark is a raw query with its "?", or nothing.
 func withMark(query string) string {
 	if query == "" {
 		return ""

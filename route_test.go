@@ -71,8 +71,6 @@ func TestAdminFile(t *testing.T) {
 	}
 }
 
-// Beside an engine shared among shops, the front asks it for the site's context as the app, keeps
-// the answer half a minute, and ignores a context a browser sent.
 func TestSharedEngineContext(t *testing.T) {
 	var asked atomic.Int32
 	var lastURL, lastApp atomic.Value
@@ -114,7 +112,6 @@ func TestSharedEngineContext(t *testing.T) {
 	}
 }
 
-// The pages are ready when the site editor answers, or when there is none to wait for.
 func TestReady(t *testing.T) {
 	f, _ := testFront(t)
 	check := func() int {

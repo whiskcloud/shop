@@ -1,7 +1,3 @@
-// The shop's forms: the cart, the checkout's steps and the customer's account. Each is a function
-// from the visit (with its form) to an Answer, mostly a redirect back to the page with what
-// happened. A refusal from the API (a status under 500) goes back to the page to show; anything
-// else is the page's own failure.
 package main
 
 import (
@@ -14,8 +10,8 @@ import (
 	"time"
 )
 
-// doctor: allow W097 markup the business's team wrote in the editor, which only the team may change
-func rawHTML(s string) template.HTML { return template.HTML(s) } //nolint:gosec // markup the team wrote in the editor
+// doctor: allow W097
+func rawHTML(s string) template.HTML { return template.HTML(s) } //nolint:gosec
 
 func truncate(s string, n int) string {
 	r := []rune(s)
@@ -25,17 +21,14 @@ func truncate(s string, n int) string {
 func pathEscape(s string) string  { return url.PathEscape(s) }
 func queryEscape(s string) string { return url.QueryEscape(s) }
 
-// keepCart is the cart's cookie, kept a month.
 func keepCart(id string) *http.Cookie {
 	return &http.Cookie{Name: cartCookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: true, MaxAge: 30 * 24 * 3600}
 }
 
-// dropCart forgets the cart.
 func dropCart() *http.Cookie {
 	return &http.Cookie{Name: cartCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: true, MaxAge: -1, Expires: time.Unix(0, 0)}
 }
 
-// quantity is a form's quantity between low and 999.
 func quantity(s string, low int) int {
 	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if err != nil || math.IsNaN(n) {
@@ -47,7 +40,6 @@ func quantity(s string, low int) int {
 	return min(999, max(low, int(math.Floor(n))))
 }
 
-// orFail is a redirect back with the API's refusal, or the failure itself.
 func orFail(err error, back func(string) string) (Answer, error) {
 	if why, ok := refused(err); ok {
 		return redirect(back(why)), nil
@@ -55,7 +47,6 @@ func orFail(err error, back func(string) string) (Answer, error) {
 	return Answer{}, err
 }
 
-// AddToCart puts a product in the cart, made the first time something is added.
 func AddToCart(v Visitor) (Answer, error) {
 	back := SafeReturn(v.F("return"), "/cart")
 	variant := v.F("variant_id")
@@ -83,7 +74,6 @@ func AddToCart(v Visitor) (Answer, error) {
 	return a, nil
 }
 
-// UpdateCart changes or removes a line (quantity 0 removes it).
 func UpdateCart(v Visitor) (Answer, error) {
 	line := v.F("line_id")
 	if v.Cart == "" || line == "" {
@@ -95,8 +85,6 @@ func UpdateCart(v Visitor) (Answer, error) {
 	return redirect("/cart"), nil
 }
 
-// CheckoutDetails puts the customer's email and delivery address on the cart, and saves the
-// address to their account when they ask.
 func CheckoutDetails(v Visitor) (Answer, error) {
 	back := func(why string) string { return "/checkout?edit=details&error=" + queryEscape(why) }
 	if v.Cart == "" {
@@ -132,7 +120,6 @@ func CheckoutDetails(v Visitor) (Answer, error) {
 	return redirect("/checkout"), nil
 }
 
-// CheckoutDelivery is the delivery method.
 func CheckoutDelivery(v Visitor) (Answer, error) {
 	if v.Cart == "" {
 		return redirect("/cart"), nil
@@ -143,8 +130,6 @@ func CheckoutDelivery(v Visitor) (Answer, error) {
 	return redirect("/checkout"), nil
 }
 
-// CheckoutPayment starts paying. Bank transfer places the order at once; Windcave sends the
-// customer to its payment page; Stripe and PayPal show their own fields on the checkout page.
 func CheckoutPayment(v Visitor) (Answer, error) {
 	back := func(why string) string { return "/checkout?error=" + queryEscape(why) }
 	c, ok, err := v.API.Cart(v.Ctx, v.Cart)
@@ -175,8 +160,6 @@ func CheckoutPayment(v Visitor) (Answer, error) {
 	return redirect("/checkout?pay=1"), nil
 }
 
-// CheckoutComplete places the order once PayPal's window has approved the payment. It answers
-// JSON for the page's script: where to go, or what went wrong.
 func CheckoutComplete(v Visitor) (Answer, error) {
 	if v.Cart == "" {
 		return Answer{Status: http.StatusBadRequest, JSON: map[string]string{"error": "Your cart has expired."}}, nil
@@ -191,7 +174,6 @@ func CheckoutComplete(v Visitor) (Answer, error) {
 	return Answer{Status: http.StatusOK, JSON: map[string]string{"location": "/order/" + pathEscape(o.ID)}, Cookies: []*http.Cookie{dropCart()}}, nil
 }
 
-// accountTo is the account page with values in its query.
 func accountTo(pairs ...string) string {
 	q := url.Values{}
 	for i := 0; i+1 < len(pairs); i += 2 {
@@ -202,8 +184,6 @@ func accountTo(pairs ...string) string {
 	return "/account?" + q.Encode()
 }
 
-// SendCode asks the shop to email a sign-in code, then shows the box to type it in. The API's
-// cookie that ties the code to this browser goes back with the answer.
 func SendCode(v Visitor) (Answer, error) {
 	email, ret := strings.ToLower(v.F("email")), SafeReturn(v.F("return"), "/account")
 	if err := v.API.Post(v.Ctx, "/auth/sign-in-code", map[string]any{"email": email}, "", nil); err != nil {
@@ -212,8 +192,6 @@ func SendCode(v Visitor) (Answer, error) {
 	return redirect(accountTo("return", ret, "step", "code", "email", email)), nil
 }
 
-// VerifyCode signs the customer in with the code they were emailed, then makes the cart they were
-// filling theirs.
 func VerifyCode(v Visitor) (Answer, error) {
 	email, ret := strings.ToLower(v.F("email")), SafeReturn(v.F("return"), "/account")
 	code := strings.Join(strings.Fields(v.F("code")), "")
@@ -224,7 +202,6 @@ func VerifyCode(v Visitor) (Answer, error) {
 	return redirect(ret), nil
 }
 
-// PasswordSignIn signs in with a password.
 func PasswordSignIn(v Visitor) (Answer, error) {
 	email, ret := strings.ToLower(v.F("email")), SafeReturn(v.F("return"), "/account")
 	if err := v.API.SignIn(v.Ctx, email, v.Form.Get("password")); err != nil {
@@ -236,7 +213,6 @@ func PasswordSignIn(v Visitor) (Answer, error) {
 	return redirect(ret), nil
 }
 
-// Register opens an account with a password and signs in.
 func Register(v Visitor) (Answer, error) {
 	email, password, first, last := strings.ToLower(v.F("email")), v.Form.Get("password"), v.F("first_name"), v.F("last_name")
 	ret := SafeReturn(v.F("return"), "/account")
@@ -268,7 +244,6 @@ func Register(v Visitor) (Answer, error) {
 	return redirect(ret), nil
 }
 
-// SignOut ends the session and forgets the cart, which was the customer's.
 func SignOut(v Visitor) (Answer, error) {
 	_ = v.API.Delete(v.Ctx, "/auth/session")
 	a := redirect("/")
@@ -276,7 +251,6 @@ func SignOut(v Visitor) (Answer, error) {
 	return a, nil
 }
 
-// SaveDetails is the customer's name and phone.
 func SaveDetails(v Visitor) (Answer, error) {
 	if v.F("first_name") == "" || v.F("last_name") == "" {
 		return redirect("/account?error=" + queryEscape("Fill in your name.") + "#details"), nil
@@ -291,7 +265,6 @@ func SaveDetails(v Visitor) (Answer, error) {
 	return redirect("/account#details"), nil
 }
 
-// SaveAddress adds, changes, removes or makes default one of the customer's saved addresses.
 func SaveAddress(v Visitor) (Answer, error) {
 	action, id := v.F("action"), url.PathEscape(v.F("id"))
 	back := func(why string) string {
@@ -328,8 +301,6 @@ func SaveAddress(v Visitor) (Answer, error) {
 	return redirect("/account#addresses"), nil
 }
 
-// RequestPassword emails a link to set a new password. It answers the same whether or not the
-// address has an account.
 func RequestPassword(v Visitor) (Answer, error) {
 	err := v.API.Post(v.Ctx, "/auth/customer/emailpass/reset-password", map[string]any{"identifier": strings.ToLower(v.F("email"))}, "", nil)
 	if s := statusOf(err); s == http.StatusTooManyRequests {
@@ -341,7 +312,6 @@ func RequestPassword(v Visitor) (Answer, error) {
 	return redirect("/account/password?sent=1"), nil
 }
 
-// SetPassword sets a new password with the link's token, then signs in with it.
 func SetPassword(v Visitor) (Answer, error) {
 	token, email, password := v.F("token"), strings.ToLower(v.F("email")), v.Form.Get("password")
 	if problem := PasswordProblem(password); problem != "" {

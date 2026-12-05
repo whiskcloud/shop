@@ -1,4 +1,3 @@
-// The shop's reads and writes against the store API, each a small method over API.
 package main
 
 import (
@@ -17,13 +16,11 @@ const (
 	orderFields   = "id,display_id,email,customer_id,created_at,status,payment_status,fulfillment_status,currency_code,*items,*shipping_address,*shipping_methods,+item_total,+item_subtotal,+shipping_total,+shipping_subtotal,+items.subtotal,+tax_total,+discount_total,+total,*payment_collections.payments,*payment_collections.payment_sessions"
 )
 
-// ProductQuery is which products a list shows.
 type ProductQuery struct {
 	Q, Category, Collection string
 	Limit, Offset           int
 }
 
-// Products are a list's products and how many there are in all.
 func (a *API) Products(ctx context.Context, pq ProductQuery) ([]Product, int, error) {
 	var out struct {
 		Products []Product `json:"products"`
@@ -34,7 +31,6 @@ func (a *API) Products(ctx context.Context, pq ProductQuery) ([]Product, int, er
 	return out.Products, out.Count, err
 }
 
-// Product is the product with a handle.
 func (a *API) Product(ctx context.Context, handle string) (Product, bool, error) {
 	var out struct {
 		Products []Product `json:"products"`
@@ -48,7 +44,6 @@ func (a *API) Product(ctx context.Context, handle string) (Product, bool, error)
 	return out.Products[0], true, nil
 }
 
-// Categories are every category.
 func (a *API) Categories(ctx context.Context) ([]Category, error) {
 	var out struct {
 		Categories []Category `json:"product_categories"`
@@ -57,7 +52,6 @@ func (a *API) Categories(ctx context.Context) ([]Category, error) {
 	return out.Categories, err
 }
 
-// CategoryByHandle is the category with a handle.
 func (a *API) CategoryByHandle(ctx context.Context, handle string) (Category, bool, error) {
 	var out struct {
 		Categories []Category `json:"product_categories"`
@@ -71,7 +65,6 @@ func (a *API) CategoryByHandle(ctx context.Context, handle string) (Category, bo
 	return out.Categories[0], true, nil
 }
 
-// CollectionByHandle is the collection with a handle.
 func (a *API) CollectionByHandle(ctx context.Context, handle string) (Collection, bool, error) {
 	var out struct {
 		Collections []Collection `json:"collections"`
@@ -85,7 +78,6 @@ func (a *API) CollectionByHandle(ctx context.Context, handle string) (Collection
 	return out.Collections[0], true, nil
 }
 
-// Cart is the visitor's open cart; false when they have none, or it was completed or is gone.
 func (a *API) Cart(ctx context.Context, id string) (Cart, bool, error) {
 	if id == "" {
 		return Cart{}, false, nil
@@ -103,7 +95,6 @@ func (a *API) Cart(ctx context.Context, id string) (Cart, bool, error) {
 	return out.Cart, out.Cart.CompletedAt == nil, nil
 }
 
-// NewCart makes a cart in the shop's region.
 func (a *API) NewCart(ctx context.Context) (Cart, error) {
 	var out struct {
 		Cart Cart `json:"cart"`
@@ -112,12 +103,10 @@ func (a *API) NewCart(ctx context.Context) (Cart, error) {
 	return out.Cart, err
 }
 
-// AddLine puts quantity of a variant in a cart.
 func (a *API) AddLine(ctx context.Context, cart, variant string, quantity int) error {
 	return a.Post(ctx, "/store/carts/"+url.PathEscape(cart)+"/line-items", map[string]any{"variant_id": variant, "quantity": quantity}, "", nil)
 }
 
-// UpdateLine changes a line's quantity, or removes it at 0.
 func (a *API) UpdateLine(ctx context.Context, cart, line string, quantity int) error {
 	p := "/store/carts/" + url.PathEscape(cart) + "/line-items/" + url.PathEscape(line)
 	if quantity > 0 {
@@ -126,7 +115,6 @@ func (a *API) UpdateLine(ctx context.Context, cart, line string, quantity int) e
 	return a.Delete(ctx, p)
 }
 
-// Me is the signed-in customer, with their addresses; false when nobody is signed in.
 func (a *API) Me(ctx context.Context) (Customer, bool, error) {
 	var out struct {
 		Customer Customer `json:"customer"`
@@ -141,7 +129,6 @@ func (a *API) Me(ctx context.Context) (Customer, bool, error) {
 	return out.Customer, true, nil
 }
 
-// MyOrders are the signed-in customer's latest orders.
 func (a *API) MyOrders(ctx context.Context, limit int) ([]Order, error) {
 	var out struct {
 		Orders []Order `json:"orders"`
@@ -151,7 +138,6 @@ func (a *API) MyOrders(ctx context.Context, limit int) ([]Order, error) {
 	return out.Orders, err
 }
 
-// Order is an order by its id; false when there is none.
 func (a *API) Order(ctx context.Context, id string) (Order, bool, error) {
 	var out struct {
 		Order Order `json:"order"`
@@ -166,15 +152,12 @@ func (a *API) Order(ctx context.Context, id string) (Order, bool, error) {
 	return out.Order, true, nil
 }
 
-// ClaimCart makes the cart a customer was filling theirs, once they sign in. A cart that cannot be
-// claimed (completed, or someone else's) is left as it is.
 func (a *API) ClaimCart(ctx context.Context, cart string) {
 	if cart != "" {
 		_ = a.Post(ctx, "/store/carts/"+url.PathEscape(cart)+"/customer", nil, "", nil)
 	}
 }
 
-// ShippingOptions are the ways the shop delivers to a cart's address.
 func (a *API) ShippingOptions(ctx context.Context, cart string) ([]ShippingOption, error) {
 	var out struct {
 		Options []ShippingOption `json:"shipping_options"`
@@ -183,8 +166,6 @@ func (a *API) ShippingOptions(ctx context.Context, cart string) ([]ShippingOptio
 	return out.Options, err
 }
 
-// StartPayment is the payment session for a provider, made (or made again for a changed cart) on
-// the cart's payment collection.
 func (a *API) StartPayment(ctx context.Context, c Cart, provider string) (PaymentSession, error) {
 	collection := ""
 	if c.PaymentCollection != nil {
@@ -213,8 +194,6 @@ func (a *API) StartPayment(ctx context.Context, c Cart, provider string) (Paymen
 	return s, nil
 }
 
-// Complete places the order. On a refusal (a declined card, stock that ran out) it answers why
-// and the cart stays for the customer to try again.
 func (a *API) Complete(ctx context.Context, cart string) (Order, string, error) {
 	var out struct {
 		Type  string `json:"type"`
@@ -238,8 +217,6 @@ func (a *API) Complete(ctx context.Context, cart string) (Order, string, error) 
 	return Order{}, "The payment didn't go through.", nil
 }
 
-// SignIn swaps an email and password for a session: the API answers a token, and the token makes
-// the session cookie.
 func (a *API) SignIn(ctx context.Context, email, password string) error {
 	var out struct {
 		Token string `json:"token"`
@@ -250,12 +227,10 @@ func (a *API) SignIn(ctx context.Context, email, password string) error {
 	return a.Post(ctx, "/auth/session", nil, out.Token, nil)
 }
 
-// Every is every item of a list, read a page at a time, up to max.
 func (a *API) Every(ctx context.Context, path, key, fields string, max int) ([]map[string]any, error) {
 	const page = 200
 	var all []map[string]any
 	for offset := 0; offset < max; offset += page {
-		// The list sits beside its count, offset and limit: read only the list.
 		var out map[string]json.RawMessage
 		if err := a.Get(ctx, path+Query("fields", fields, "limit", page, "offset", strconv.Itoa(offset)), &out); err != nil {
 			return nil, err

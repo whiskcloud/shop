@@ -1,5 +1,3 @@
-// The admin's sign-in page sends the business's team to sign in through Whisk instead
-// (src/api/auth/whisk). Nobody has an admin password.
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { useEffect } from "react"
 

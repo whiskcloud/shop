@@ -1,4 +1,3 @@
-// /app/menu: the website's menu, in the site editor (src/admin/lib/editor.tsx).
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { BarsThree } from "@medusajs/icons"
 import { Editor } from "../../lib/editor"
