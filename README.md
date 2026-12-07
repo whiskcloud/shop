@@ -293,6 +293,15 @@ forms, which is also kept in the editor. Replying to either answers the customer
 in `env`, addresses separated by commas, adds more for orders, or one market's with
 `SHOP_ORDERS_TO_AU`.
 
+## The emails in the business's own look
+
+`SHOP_EMAIL_LOGO` (an https address of the logo, about 240 by 48), `SHOP_EMAIL_BUTTON` and
+`SHOP_EMAIL_HEADING` (`#rrggbb` colours) in whisk.yaml put the logo in place of the shop's name and
+colour the buttons and headings of every email the shop sends: sign-in codes, password setup,
+orders and trade invitations. A value that is neither is ignored. A preview holds email to anyone
+outside the team; open it under Held email on the preview's Environments page, or with
+`whisk email held`, to see it as sent.
+
 ## Start with a catalogue
 
 `catalogue/catalogue.json` lists products to start with: `{"products": [{"handle":
