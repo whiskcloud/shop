@@ -1,8 +1,8 @@
 <p align="center">
   <a href="https://whisk.run">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://github.com/whisk-hosting/cli/raw/main/.github/whisk-wordmark-light-ink.svg">
-      <img alt="Whisk" src="https://github.com/whisk-hosting/cli/raw/main/.github/whisk-wordmark.svg" width="220">
+      <source media="(prefers-color-scheme: dark)" srcset="https://github.com/whiskcloud/cli/raw/main/.github/whisk-wordmark-light-ink.svg">
+      <img alt="Whisk" src="https://github.com/whiskcloud/cli/raw/main/.github/whisk-wordmark.svg" width="220">
     </picture>
   </a>
 </p>
@@ -46,7 +46,7 @@ Give your coding agent (Claude Code, Codex, Cursor, Gemini CLI or any other) thi
 Or run it yourself:
 
 ```sh
-curl -fsSL https://github.com/Whisk-Hosting/cli/releases/latest/download/install.sh | sh     # Windows: irm https://github.com/Whisk-Hosting/cli/releases/latest/download/install.ps1 | iex
+curl -fsSL https://github.com/whiskcloud/cli/releases/latest/download/install.sh | sh     # Windows: irm https://github.com/whiskcloud/cli/releases/latest/download/install.ps1 | iex
 mkdir my-shop && cd my-shop
 whisk login
 whisk init --template shop
@@ -145,8 +145,8 @@ person it works for. The look and new kinds of blocks are changed in the code, b
 The agent installs the `whisk` CLI, describes the app in `whisk.yaml` and runs `whisk deploy`;
 Whisk supplies sign-in, a Postgres database, backups, storage, email, scheduled jobs and
 security, so the agent writes only the app. This shop is one of its starting points, with the
-[website](https://github.com/whisk-hosting/site) and the starter apps in the
-[CLI](https://github.com/whisk-hosting/cli).
+[website](https://github.com/whiskcloud/site) and the starter apps in the
+[CLI](https://github.com/whiskcloud/cli).
 
 ## How it works
 
