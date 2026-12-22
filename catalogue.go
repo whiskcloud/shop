@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
-	"time"
 )
 
 type Price struct {
@@ -184,17 +186,23 @@ type ShippingOption struct {
 
 func Money(amount float64, currency string) string {
 	c := strings.ToUpper(currency)
-	symbol := map[string]string{"NZD": "$", "AUD": "$", "USD": "US$", "EUR": "€", "GBP": "£"}[c]
-	if symbol == "" {
-		symbol = c + " "
-	}
+	symbol := symbolFor(c)
 	sign := pick(amount < 0, "-", "")
 	cents := int64(math.Round(math.Abs(amount) * 100))
-	whole := fmt.Sprint(cents / 100)
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
-	}
+	whole := grouped(fmt.Sprint(cents / 100))
 	return fmt.Sprintf("%s%s%s.%02d", sign, symbol, whole, cents%100)
+}
+
+func symbolFor(c string) string {
+	symbol := map[string]string{"NZD": "$", "AUD": "$", "USD": "US$", "EUR": "€", "GBP": "£"}[c]
+	return pick(symbol != "", symbol, c+" ")
+}
+
+func grouped(digits string) string {
+	if len(digits) <= 3 {
+		return digits
+	}
+	return grouped(digits[:len(digits)-3]) + "," + digits[len(digits)-3:]
 }
 
 type From struct {
@@ -208,12 +216,7 @@ func FromPrice(variants []Variant) (From, bool) {
 	if len(prices) == 0 {
 		return From{}, false
 	}
-	low := prices[0]
-	for _, p := range prices[1:] {
-		if p.Calculated < low.Calculated {
-			low = p
-		}
-	}
+	low := slices.MinFunc(prices, func(a, b Price) int { return cmp.Compare(a.Calculated, b.Calculated) })
 	return From{
 		Amount: low.Calculated, Original: low.Original, Currency: low.CurrencyCode, Sale: low.Calculated < low.Original,
 		Varies: some(prices, func(p Price) bool { return p.Calculated != low.Calculated }),
@@ -289,8 +292,8 @@ func AddressFrom(form url.Values, country string) (Address, []string) {
 }
 
 func (a Address) Plain() Address {
-	a.ID, a.AddressName, a.IsDefaultShipping = "", "", false
-	return a
+	return Address{FirstName: a.FirstName, LastName: a.LastName, Company: a.Company, Address1: a.Address1, Address2: a.Address2,
+		City: a.City, PostalCode: a.PostalCode, Province: a.Province, CountryCode: a.CountryCode, Phone: a.Phone}
 }
 
 var localPath = regexp.MustCompile(`^/[^/\\]`)
@@ -338,12 +341,12 @@ func OrderStatus(o Order) string {
 }
 
 func AwaitingTransfer(o Order, bank *BankAccount) bool {
-	var providers []string
-	for _, c := range o.PaymentCollections {
-		for _, p := range append(append([]PaymentSession{}, c.Payments...), c.Sessions...) {
-			providers = append(providers, p.ProviderID)
-		}
-	}
+	providers := slices.Concat(mapOf(o.PaymentCollections, func(c struct {
+		Payments []PaymentSession `json:"payments"`
+		Sessions []PaymentSession `json:"payment_sessions"`
+	}) []string {
+		return mapOf(slices.Concat(c.Payments, c.Sessions), func(p PaymentSession) string { return p.ProviderID })
+	})...)
 	return len(providers) > 0 && providers[0] == "pp_system_default" && bank != nil && o.PaymentStatus != "captured" && o.Status != "canceled"
 }
 
@@ -355,32 +358,12 @@ func ActiveSession(c Cart) (PaymentSession, bool) {
 }
 
 func Count(c Cart) int {
-	n := 0
-	for _, l := range c.Items {
-		n += l.Quantity
-	}
-	return n
+	return fold(c.Items, 0, func(n int, l Line) int { return n + l.Quantity })
 }
 
 func TopCategories(all []Category) []Category {
-	top := filter(all, func(c Category) bool { return c.Parent == "" })
-	for i := 1; i < len(top); i++ {
-		for j := i; j > 0 && top[j].Rank < top[j-1].Rank; j-- {
-			top[j], top[j-1] = top[j-1], top[j]
-		}
-	}
+	top := slices.SortedStableFunc(slices.Values(filter(all, func(c Category) bool { return c.Parent == "" })), func(a, b Category) int { return cmp.Compare(a.Rank, b.Rank) })
 	return top[:min(12, len(top))]
-}
-
-func DateIn(s, zone string) string {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return ""
-	}
-	if loc, err := time.LoadLocation(zone); err == nil {
-		t = t.In(loc)
-	}
-	return t.Format("2 Jan 2006")
 }
 
 var shopPages = regexp.MustCompile(`^/(products|categories|collections|search|cart|checkout|account|order)(/[^/]|$)`)
@@ -404,22 +387,27 @@ type Pager struct {
 	Prev, Next  string
 }
 
-func PagerFor(base url.URL, count, page, perPage int) Pager {
+func pagerFor(path string, q url.Values, count, page, perPage int) Pager {
 	pages := max(1, (count+perPage-1)/perPage)
-	at := func(n int) string {
-		q := base.Query()
-		q.Del("page")
-		if n > 1 {
-			q.Set("page", fmt.Sprint(n))
-		}
-		return base.Path + withMark(q.Encode())
-	}
+	at := func(n int) string { return path + withMark(atPage(q, n).Encode()) }
 	return Pager{Page: page, Pages: pages, Prev: pick(page > 1, at(page-1), ""), Next: pick(page < pages, at(page+1), "")}
 }
 
-func PageNumber(q url.Values) int {
-	var n int
-	if _, err := fmt.Sscan(q.Get("page"), &n); err != nil || n < 1 {
+func atPage(q url.Values, n int) url.Values {
+	return maps.Collect(func(yield func(string, []string) bool) {
+		for _, k := range slices.Sorted(maps.Keys(q)) {
+			if k != "page" && !yield(k, q[k]) {
+				return
+			}
+		}
+		if n > 1 {
+			yield("page", []string{fmt.Sprint(n)})
+		}
+	})
+}
+
+func pageFrom(n int, err error) int {
+	if err != nil || n < 1 {
 		return 1
 	}
 	return n

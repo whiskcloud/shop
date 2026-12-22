@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -14,93 +17,58 @@ type Grid struct {
 	Empty    string
 }
 
-func (v Visitor) grid(pq ProductQuery, empty string) (Grid, error) {
-	page := PageNumber(v.URL.Query())
-	pq.Limit, pq.Offset = perPage, (page-1)*perPage
-	list, count, err := v.API.Products(v.Ctx, pq)
-	return Grid{Products: list, Pager: PagerFor(v.URL, count, page, perPage), Empty: empty}, err
+func pageOf(pq ProductQuery, page int) ProductQuery {
+	return ProductQuery{Q: pq.Q, Category: pq.Category, Collection: pq.Collection, Limit: perPage, Offset: (page - 1) * perPage}
 }
 
 func titles(ps []Product) []string {
 	return mapOf(ps[:min(6, len(ps))], func(p Product) string { return p.Title })
 }
 
-func ContentPageAt(v Visitor) (Answer, error) {
-	p := v.URL.Path
-	found, ok, err := v.Content.PageAt(v.Ctx, v.Ask, p)
-	switch {
-	case err != nil:
-		return Answer{}, err
-	case !ok && p == "/":
-		return ShopHome(v, "")
-	case !ok:
-		if other, has := OtherForm(p); has {
-			if there, ok, _ := v.Content.PageAt(v.Ctx, v.Ask, other); ok {
-				return Answer{Status: http.StatusMovedPermanently, Location: there.Path + withMark(v.URL.RawQuery)}, nil
-			}
-		}
-		return notFound(), nil
-	}
-	layout := v.resolve(found.Layout)
+func contentAnswer(found ContentPage, layout []Block, shop string, preview bool) Answer {
 	return Answer{Page: "content", Data: layout, Frame: Frame{
-		FullTitle: PageTitle(found, v.Shop.Name), Description: found.Description, Image: AsMedia(found.Image).URL,
-		Noindex: found.Noindex || v.Ask.Preview, EverySite: found.Market == "", Head: rawHTML(found.Head), Preview: v.Ask.Preview,
-	}}, nil
+		FullTitle: PageTitle(found, shop), Description: found.Description, Image: AsMedia(found.Image).URL,
+		Noindex: found.Noindex || preview, EverySite: found.Market == "", Head: rawHTML(found.Head), Preview: preview,
+	}}
 }
 
-func (v Visitor) resolve(layout []Block) []Block {
-	return mapOf(layout, func(b Block) Block {
-		if b["blockType"] != "products" {
-			return b
+func isProducts(b Block) bool { return b["blockType"] == "products" }
+
+func withProducts(b Block, products []Product) Block {
+	return maps.Collect(func(yield func(string, any) bool) {
+		for _, k := range slices.Sorted(maps.Keys(b)) {
+			if !yield(k, b[k]) {
+				return
+			}
 		}
-		out := make(Block, len(b)+1)
-		for k, val := range b {
-			out[k] = val
-		}
-		out["products"] = v.productsBlock(b)
-		return out
+		yield("products", products)
 	})
 }
 
-func (v Visitor) productsBlock(b Block) []Product {
-	limit := 8
+func blockLimit(b Block) int {
 	if n, ok := b["limit"].(float64); ok && n >= 1 {
-		limit = min(24, int(n))
+		return min(24, int(n))
 	}
-	pq := ProductQuery{Limit: limit}
+	return 8
+}
+
+func blockSource(b Block) (string, string) {
 	handle := str(b["handle"])
 	switch {
 	case b["show"] == "collection" && handle != "":
-		c, ok, err := v.API.CollectionByHandle(v.Ctx, handle)
-		if err != nil || !ok {
-			return nil
-		}
-		pq.Collection = c.ID
+		return "collection", handle
 	case b["show"] == "category" && handle != "":
-		c, ok, err := v.API.CategoryByHandle(v.Ctx, handle)
-		if err != nil || !ok {
-			return nil
-		}
-		pq.Category = c.ID
+		return "category", handle
 	}
-	list, _, err := v.API.Products(v.Ctx, pq)
-	if err != nil {
-		return nil
-	}
-	return list
+	return "", ""
 }
 
-func ShopHome(v Visitor, heading string) (Answer, error) {
-	g, err := v.grid(ProductQuery{}, "No products yet.")
-	if err != nil {
-		return Answer{}, err
-	}
-	m := v.Content.Menus(v.Ctx, v.Ask)
-	atList := v.URL.Path != "/"
-	desc := pick(atList && strings.TrimSpace(m.ProductsDescription) != "", strings.TrimSpace(m.ProductsDescription), ListDescription("Shop online", titles(g.Products), v.Shop.Name))
-	return Answer{Page: "products", Data: map[string]any{"Heading": pick(heading != "", heading, v.Shop.Name), "Grid": g}, Frame: Frame{
+func homeAnswer(heading, path string, m Menus, g Grid, shop string) Answer {
+	atList := path != "/"
+	desc := pick(atList && strings.TrimSpace(m.ProductsDescription) != "", strings.TrimSpace(m.ProductsDescription), ListDescription("Shop online", titles(g.Products), shop))
+	return Answer{Page: "products", Data: map[string]any{"Heading": pick(heading != "", heading, shop), "Grid": g}, Frame: Frame{
 		Title: heading, FullTitle: pick(atList, strings.TrimSpace(m.ProductsTitle), ""), Description: desc, EverySite: !atList,
-	}}, nil
+	}}
 }
 
 type ProductView struct {
@@ -117,78 +85,126 @@ type ProductView struct {
 	Return    string
 }
 
-func ProductPageAt(v Visitor, handle string) (Answer, error) {
-	p, ok, err := v.API.Product(v.Ctx, handle)
-	if err != nil || !ok {
-		return pick(err == nil, notFound(), Answer{}), err
-	}
-	story, _, _ := v.Content.ProductPage(v.Ctx, v.Ask, handle)
-	chosen := map[string]string{}
-	for _, o := range p.Options {
-		first := ""
-		if len(o.Values) > 0 {
-			first = o.Values[0].Value
+func chosenOptions(options []Option, q url.Values) map[string]string {
+	return maps.Collect(func(yield func(string, string) bool) {
+		for _, o := range options {
+			asked := q.Get("option_" + o.ID)
+			if !yield(o.ID, pick(asked != "", asked, firstValue(o))) {
+				return
+			}
 		}
-		chosen[o.ID] = pick(v.Q("option_"+o.ID) != "", v.Q("option_"+o.ID), first)
-	}
-	var variant *Variant
-	if len(p.Variants) == 1 {
-		variant = &p.Variants[0]
-	} else if found, ok := VariantFor(p.Variants, chosen); ok {
-		variant = &found
-	}
-	view := ProductView{Product: p, Story: v.resolve(story.Layout), Chosen: chosen, Variant: variant, Added: v.Q("added") == "1", Failed: v.Q("error"), Return: v.URL.Path + withMark(v.URL.RawQuery)}
-	if from, ok := FromPrice(p.Variants); ok {
-		view.From = &from
-	}
-	sku := ""
-	if variant != nil {
-		view.Available = InStock(*variant)
-		sku = variant.SKU
-		if variant.Price != nil && !v.Shop.Market.TaxInclusive {
-			view.PriceInc = WithTax(variant.Price.Calculated, v.Shop.Market)
-		}
-		if view.Available && variant.ManageInventory && !variant.AllowBackorder && variant.Inventory <= 5 {
-			view.FewLeft = int(variant.Inventory)
-		}
-	}
-	image := p.Thumbnail
-	if len(p.Images) > 0 {
-		image = p.Images[0].URL
-	}
-	crumbs := []Crumb{{"Products", "/products"}}
-	if len(p.Categories) > 0 {
-		crumbs = []Crumb{{p.Categories[0].Name, "/categories/" + p.Categories[0].Handle}}
-	}
-	desc := strings.TrimSpace(story.Description)
-	if desc == "" {
-		desc = truncate(pick(p.Subtitle != "", p.Subtitle, p.Description), 160)
-	}
-	canonical := ""
-	if c := strings.TrimSpace(story.Canonical); c != "" {
-		canonical = v.Origin + "/products/" + pathEscape(c)
-	}
-	return Answer{Page: "product", Data: view, Frame: Frame{
-		Title: p.Title, FullTitle: strings.TrimSpace(story.SearchTitle), Canonical: canonical, Description: desc, Image: image,
-		Noindex: v.Ask.Preview, Preview: v.Ask.Preview, Type: "product",
-		LD: []any{ProductLD(p, v.Origin, v.Shop.Name, v.Shop.Market, sku)}, Crumbs: append(crumbs, Crumb{p.Title, "/products/" + p.Handle}),
-	}}, nil
+	})
 }
 
-func CategoryPage(v Visitor, path string) (Answer, error) {
+func firstValue(o Option) string {
+	if len(o.Values) > 0 {
+		return o.Values[0].Value
+	}
+	return ""
+}
+
+func variantOf(variants []Variant, chosen map[string]string) *Variant {
+	if len(variants) == 1 {
+		return &variants[0]
+	}
+	if found, ok := VariantFor(variants, chosen); ok {
+		return &found
+	}
+	return nil
+}
+
+func skuOf(v *Variant) string {
+	if v == nil {
+		return ""
+	}
+	return v.SKU
+}
+
+type variantShown struct {
+	available bool
+	priceInc  float64
+	fewLeft   int
+}
+
+func showing(variant *Variant, m Market) variantShown {
+	if variant == nil {
+		return variantShown{}
+	}
+	available := InStock(*variant)
+	few := available && variant.ManageInventory && !variant.AllowBackorder && variant.Inventory <= 5
+	return variantShown{available: available, priceInc: priceWithTax(variant.Price, m), fewLeft: pick(few, int(variant.Inventory), 0)}
+}
+
+func priceWithTax(p *Price, m Market) float64 {
+	if p == nil || m.TaxInclusive {
+		return 0
+	}
+	return WithTax(p.Calculated, m)
+}
+
+func fromOf(variants []Variant) *From {
+	if from, ok := FromPrice(variants); ok {
+		return &from
+	}
+	return nil
+}
+
+func productCrumbs(p Product) []Crumb {
+	return []Crumb{shelfCrumb(p), {p.Title, "/products/" + p.Handle}}
+}
+
+func shelfCrumb(p Product) Crumb {
+	if len(p.Categories) > 0 {
+		return Crumb{p.Categories[0].Name, "/categories/" + p.Categories[0].Handle}
+	}
+	return Crumb{"Products", "/products"}
+}
+
+func productDescription(story string, p Product) string {
+	if own := strings.TrimSpace(story); own != "" {
+		return own
+	}
+	return truncate(pick(p.Subtitle != "", p.Subtitle, p.Description), 160)
+}
+
+func canonicalProduct(origin, canonical string) string {
+	if c := strings.TrimSpace(canonical); c != "" {
+		return origin + "/products/" + pathEscape(c)
+	}
+	return ""
+}
+
+func productImage(p Product) string {
+	if len(p.Images) > 0 {
+		return p.Images[0].URL
+	}
+	return p.Thumbnail
+}
+
+func productView(p Product, story []Block, chosen map[string]string, variant *Variant, m Market, q url.Values, path, rawQuery string) ProductView {
+	shown := showing(variant, m)
+	return ProductView{Product: p, Story: story, Chosen: chosen, Variant: variant, Available: shown.available, From: fromOf(p.Variants),
+		PriceInc: shown.priceInc, FewLeft: shown.fewLeft, Added: q.Get("added") == "1", Failed: q.Get("error"), Return: path + withMark(rawQuery)}
+}
+
+func productAnswer(view ProductView, story ProductPage, origin string, preview bool, ld map[string]any) Answer {
+	p := view.Product
+	return Answer{Page: "product", Data: view, Frame: Frame{
+		Title: p.Title, FullTitle: strings.TrimSpace(story.SearchTitle), Canonical: canonicalProduct(origin, story.Canonical),
+		Description: productDescription(story.Description, p), Image: productImage(p), Noindex: preview, Preview: preview, Type: "product",
+		LD: []any{ld}, Crumbs: productCrumbs(p),
+	}}
+}
+
+func lastPart(path string) (string, bool) {
 	parts := filter(strings.Split(path, "/"), func(s string) bool { return s != "" })
 	if len(parts) == 0 {
-		return notFound(), nil
+		return "", false
 	}
-	c, ok, err := v.API.CategoryByHandle(v.Ctx, parts[len(parts)-1])
-	if err != nil || !ok {
-		return pick(err == nil, notFound(), Answer{}), err
-	}
-	g, err := v.grid(ProductQuery{Category: c.ID}, "Nothing here yet.")
-	if err != nil {
-		return Answer{}, err
-	}
-	m := v.Content.Menus(v.Ctx, v.Ask)
+	return parts[len(parts)-1], true
+}
+
+func categoryAnswer(c Category, g Grid, m Menus, shop string) Answer {
 	own, _ := find(m.Categories, func(x struct {
 		Handle      string `json:"handle"`
 		SearchTitle string `json:"searchTitle"`
@@ -196,47 +212,30 @@ func CategoryPage(v Visitor, path string) (Answer, error) {
 	}) bool {
 		return x.Handle == c.Handle
 	})
-	desc := strings.TrimSpace(own.Description)
-	if desc == "" {
-		desc = pick(c.Description != "", c.Description, ListDescription(c.Name, titles(g.Products), v.Shop.Name))
-	}
 	return Answer{Page: "category", Data: map[string]any{"Category": c, "Grid": g}, Frame: Frame{
-		Title: c.Name, FullTitle: strings.TrimSpace(own.SearchTitle), Description: desc, Crumbs: []Crumb{{c.Name, "/categories/" + c.Handle}},
-	}}, nil
+		Title: c.Name, FullTitle: strings.TrimSpace(own.SearchTitle), Description: categoryDescription(own.Description, c, g, shop), Crumbs: []Crumb{{c.Name, "/categories/" + c.Handle}},
+	}}
 }
 
-func CollectionPage(v Visitor, handle string) (Answer, error) {
-	c, ok, err := v.API.CollectionByHandle(v.Ctx, handle)
-	if err != nil || !ok {
-		return pick(err == nil, notFound(), Answer{}), err
+func categoryDescription(own string, c Category, g Grid, shop string) string {
+	if d := strings.TrimSpace(own); d != "" {
+		return d
 	}
-	g, err := v.grid(ProductQuery{Collection: c.ID}, "Nothing here yet.")
-	if err != nil {
-		return Answer{}, err
-	}
+	return pick(c.Description != "", c.Description, ListDescription(c.Name, titles(g.Products), shop))
+}
+
+func collectionAnswer(c Collection, g Grid, shop string) Answer {
 	return Answer{Page: "collection", Data: map[string]any{"Collection": c, "Grid": g}, Frame: Frame{
-		Title: c.Title, Description: c.Title + " at " + v.Shop.Name + ".", Crumbs: []Crumb{{c.Title, "/collections/" + c.Handle}},
-	}}, nil
+		Title: c.Title, Description: c.Title + " at " + shop + ".", Crumbs: []Crumb{{c.Title, "/collections/" + c.Handle}},
+	}}
 }
 
-func SearchPage(v Visitor) (Answer, error) {
-	q := truncate(strings.TrimSpace(v.Q("q")), 100)
-	g := Grid{Empty: "Type what you're looking for.", Pager: Pager{Page: 1, Pages: 1}}
-	if q != "" {
-		var err error
-		if g, err = v.grid(ProductQuery{Q: q}, "Nothing matches that."); err != nil {
-			return Answer{}, err
-		}
-	}
-	return Answer{Page: "search", Data: map[string]any{"Q": q, "Grid": g}, Frame: Frame{Title: pick(q != "", "Search: "+q, "Search"), Noindex: true}}, nil
+func searchAnswer(q string, g Grid) Answer {
+	return Answer{Page: "search", Data: map[string]any{"Q": q, "Grid": g}, Frame: Frame{Title: pick(q != "", "Search: "+q, "Search"), Noindex: true}}
 }
 
-func CartPage(v Visitor) (Answer, error) {
-	c, _, err := v.API.Cart(v.Ctx, v.Cart)
-	if err != nil {
-		return Answer{}, err
-	}
-	return Answer{Page: "cart", Data: map[string]any{"Cart": c, "Failed": v.Q("error")}, Frame: Frame{Title: "Cart", Noindex: true}}, nil
+func cartAnswer(c Cart, failed string) Answer {
+	return Answer{Page: "cart", Data: map[string]any{"Cart": c, "Failed": failed}, Frame: Frame{Title: "Cart", Noindex: true}}
 }
 
 type CheckoutView struct {
@@ -257,55 +256,88 @@ type CheckoutView struct {
 	SavedChosen  string
 }
 
-func CheckoutPage(v Visitor) (Answer, error) {
-	if v.Shop.Closed() {
-		return redirect("/cart"), nil
+func checkoutView(c Cart, me Customer, signedIn bool, shop Storefront, origin string, q url.Values) CheckoutView {
+	editing := q.Get("edit")
+	saved := savedOf(me, signedIn)
+	detailsDone := c.Email != "" && c.ShippingAddress != nil && c.ShippingAddress.Address1 != "" && editing != "details"
+	option := chosenOption(c)
+	deliveryDone := detailsDone && option != "" && editing != "delivery"
+	session := sessionShown(c, deliveryDone)
+	paying := payingWith(session, q.Get("pay"))
+	prefill, savedChosen := prefillOf(c, saved)
+	return CheckoutView{
+		Cart: c, Customer: customerOf(me, signedIn), Failed: q.Get("error"), DetailsDone: detailsDone, ChosenOption: option, DeliveryDone: deliveryDone,
+		Methods: PaymentMethods(shop), Session: session, Paying: paying, StripeKey: stripeKeyFor(paying, session, shop),
+		StripeReturn: origin + "/checkout/return/stripe", Prefill: prefill, Saved: saved, SavedChosen: savedChosen,
 	}
-	c, ok, err := v.API.Cart(v.Ctx, v.Cart)
-	if err != nil {
-		return Answer{}, err
+}
+
+func withOptions(v CheckoutView, options []ShippingOption) CheckoutView {
+	return CheckoutView{
+		Cart: v.Cart, Customer: v.Customer, Failed: v.Failed, DetailsDone: v.DetailsDone, Options: options, ChosenOption: v.ChosenOption,
+		DeliveryDone: v.DeliveryDone, Methods: v.Methods, Session: v.Session, Paying: v.Paying, StripeKey: v.StripeKey,
+		StripeReturn: v.StripeReturn, Prefill: v.Prefill, Saved: v.Saved, SavedChosen: v.SavedChosen,
 	}
-	if !ok || len(c.Items) == 0 {
-		return redirect("/cart"), nil
-	}
-	me, signedIn, err := v.API.Me(v.Ctx)
-	if err != nil {
-		return Answer{}, err
-	}
-	editing := v.Q("edit")
-	view := CheckoutView{Cart: c, Failed: v.Q("error"), Methods: PaymentMethods(v.Shop), StripeReturn: v.Origin + "/checkout/return/stripe"}
+}
+
+func customerOf(me Customer, signedIn bool) *Customer {
 	if signedIn {
-		view.Customer, view.Saved = &me, me.Addresses
+		return &me
 	}
-	view.DetailsDone = c.Email != "" && c.ShippingAddress != nil && c.ShippingAddress.Address1 != "" && editing != "details"
-	if view.DetailsDone {
-		if view.Options, err = v.API.ShippingOptions(v.Ctx, c.ID); err != nil {
-			return Answer{}, err
-		}
+	return nil
+}
+
+func savedOf(me Customer, signedIn bool) []Address {
+	if signedIn {
+		return me.Addresses
 	}
+	return nil
+}
+
+func chosenOption(c Cart) string {
 	if len(c.ShippingMethods) > 0 {
-		view.ChosenOption = c.ShippingMethods[0].ShippingOptionID
+		return c.ShippingMethods[0].ShippingOptionID
 	}
-	view.DeliveryDone = view.DetailsDone && view.ChosenOption != "" && editing != "delivery"
-	if s, ok := ActiveSession(c); ok && view.DeliveryDone {
-		view.Session = &s
-		if v.Q("pay") == "1" && (s.ProviderID == "pp_stripe_stripe" || s.ProviderID == "pp_paypal_paypal") {
-			view.Paying = s.ProviderID
-			view.StripeKey = PublishableFor(s.Data["livemode"], v.Shop.StripeKey, v.Shop.StripeTestKey)
-		}
+	return ""
+}
+
+func sessionShown(c Cart, deliveryDone bool) *PaymentSession {
+	if s, ok := ActiveSession(c); ok && deliveryDone {
+		return &s
 	}
+	return nil
+}
+
+func payingWith(s *PaymentSession, pay string) string {
+	if s != nil && pay == "1" && (s.ProviderID == "pp_stripe_stripe" || s.ProviderID == "pp_paypal_paypal") {
+		return s.ProviderID
+	}
+	return ""
+}
+
+func stripeKeyFor(paying string, s *PaymentSession, shop Storefront) string {
+	if paying == "" {
+		return ""
+	}
+	return PublishableFor(s.Data["livemode"], shop.StripeKey, shop.StripeTestKey)
+}
+
+func prefillOf(c Cart, saved []Address) (*Address, string) {
 	switch {
 	case c.ShippingAddress != nil && c.ShippingAddress.Address1 != "":
-		view.Prefill = c.ShippingAddress
-	case len(view.Saved) > 0:
-		chosen, ok := find(view.Saved, func(a Address) bool { return a.IsDefaultShipping })
-		view.Prefill = &chosen
-		if !ok {
-			view.Prefill = &view.Saved[0]
-		}
-		view.SavedChosen = view.Prefill.ID
+		return c.ShippingAddress, ""
+	case len(saved) > 0:
+		chosen := preferred(saved)
+		return chosen, chosen.ID
 	}
-	return Answer{Page: "checkout", Data: view, Frame: Frame{Title: "Checkout", Noindex: true}}, nil
+	return nil, ""
+}
+
+func preferred(saved []Address) *Address {
+	if chosen, ok := find(saved, func(a Address) bool { return a.IsDefaultShipping }); ok {
+		return &chosen
+	}
+	return &saved[0]
 }
 
 type AccountView struct {
@@ -322,128 +354,44 @@ type AccountView struct {
 	MinPassword int
 }
 
-func AccountPage(v Visitor) (Answer, error) {
-	me, signedIn, err := v.API.Me(v.Ctx)
-	if err != nil {
-		return Answer{}, err
-	}
-	view := AccountView{Failed: v.Q("error"), Return: SafeReturn(v.Q("return"), "/account"), Step: pick(v.Q("step") != "", v.Q("step"), "email"),
-		Email: v.Q("email"), FirstName: v.Q("first_name"), LastName: v.Q("last_name"), Editing: v.Q("address"), MinPassword: minPassword}
-	if signedIn {
-		view.Customer = &me
-		if view.Orders, err = v.API.MyOrders(v.Ctx, 20); err != nil {
-			return Answer{}, err
-		}
-		if a, ok := find(me.Addresses, func(a Address) bool { return a.ID == view.Editing }); ok {
-			view.EditAddress = &a
-		}
-	}
-	return Answer{Page: "account", Data: view, Frame: Frame{Title: "Account", Noindex: true}}, nil
+func accountView(q url.Values, me Customer, signedIn bool, orders []Order) AccountView {
+	step := q.Get("step")
+	editing := q.Get("address")
+	return AccountView{Customer: customerOf(me, signedIn), Orders: orders, Failed: q.Get("error"), Return: SafeReturn(q.Get("return"), "/account"),
+		Step: pick(step != "", step, "email"), Email: q.Get("email"), FirstName: q.Get("first_name"), LastName: q.Get("last_name"),
+		Editing: editing, EditAddress: editedAddress(me, signedIn, editing), MinPassword: minPassword}
 }
 
-func PasswordPage(v Visitor) (Answer, error) {
-	return Answer{Page: "password", Data: map[string]any{"Token": v.Q("token"), "Email": v.Q("email"), "Failed": v.Q("error"), "Sent": v.Q("sent") != "", "MinPassword": minPassword},
-		Frame: Frame{Title: "Password", Noindex: true}}, nil
+func editedAddress(me Customer, signedIn bool, id string) *Address {
+	if a, ok := find(savedOf(me, signedIn), func(a Address) bool { return a.ID == id }); ok {
+		return &a
+	}
+	return nil
 }
 
-func MyOrderPage(v Visitor, id string) (Answer, error) {
-	me, signedIn, err := v.API.Me(v.Ctx)
-	if err != nil {
-		return Answer{}, err
-	}
-	if !signedIn {
-		return Answer{Status: http.StatusFound, Location: "/account?return=" + queryEscape(v.URL.Path)}, nil
-	}
-	o, ok, err := v.API.Order(v.Ctx, id)
-	if err != nil || !ok || o.CustomerID != me.ID {
-		return pick(err == nil, notFound(), Answer{}), err
-	}
-	return Answer{Page: "my-order", Data: o, Frame: Frame{Title: fmt.Sprintf("Order %d", o.DisplayID), Noindex: true}}, nil
+func accountAnswer(view AccountView) Answer {
+	return Answer{Page: "account", Data: view, Frame: Frame{Title: "Account", Noindex: true}}
 }
 
-func OrderPage(v Visitor, id string) (Answer, error) {
-	o, ok, err := v.API.Order(v.Ctx, id)
-	if err != nil || !ok {
-		return pick(err == nil, notFound(), Answer{}), err
-	}
-	return Answer{Page: "order", Data: o, Frame: Frame{Title: fmt.Sprintf("Order %d", o.DisplayID), Noindex: true}}, nil
+func passwordAnswer(q url.Values) Answer {
+	return Answer{Page: "password", Data: map[string]any{"Token": q.Get("token"), "Email": q.Get("email"), "Failed": q.Get("error"), "Sent": q.Get("sent") != "", "MinPassword": minPassword},
+		Frame: Frame{Title: "Password", Noindex: true}}
 }
 
-func StripeReturn(v Visitor) (Answer, error) {
-	if v.Cart == "" {
-		return Answer{Status: http.StatusFound, Location: "/account"}, nil
-	}
-	if v.Q("redirect_status") == "failed" {
-		return Answer{Status: http.StatusFound, Location: "/checkout?pay=1&error=" + queryEscape("Your payment didn't go through. Try again or pay another way.")}, nil
-	}
-	return v.complete("/checkout?pay=1", http.StatusFound)
+func orderAnswer(page string, o Order) Answer {
+	return Answer{Page: page, Data: o, Frame: Frame{Title: fmt.Sprintf("Order %d", o.DisplayID), Noindex: true}}
 }
 
-func WindcaveReturn(v Visitor) (Answer, error) {
-	if v.Cart == "" {
-		return Answer{Status: http.StatusFound, Location: "/account"}, nil
-	}
-	switch v.Q("result") {
-	case "approved":
-		return v.complete("/checkout", http.StatusFound)
-	case "cancelled":
-		return Answer{Status: http.StatusFound, Location: "/checkout?error=" + queryEscape("Payment cancelled.")}, nil
-	}
-	return Answer{Status: http.StatusFound, Location: "/checkout?error=" + queryEscape("Your card was declined. Try again or pay another way.")}, nil
-}
-
-func (v Visitor) complete(back string, status int) (Answer, error) {
-	o, why, err := v.API.Complete(v.Ctx, v.Cart)
-	switch {
-	case err != nil:
-		return Answer{}, err
-	case why != "":
-		return Answer{Status: status, Location: with(back, "error", why)}, nil
-	}
-	return Answer{Status: status, Location: "/order/" + pathEscape(o.ID), Cookies: []*http.Cookie{dropCart()}}, nil
-}
-
-func SitemapPage(v Visitor) (Answer, error) {
-	const most = 50_000
-	site, err := v.Content.Listed(v.Ctx, v.Ask)
-	if err != nil {
-		return Answer{}, err
-	}
-	products, err := v.API.Every(v.Ctx, "/store/products", "products", "handle,updated_at", most)
-	if err != nil {
-		return Answer{}, err
-	}
-	cats, err := v.API.Every(v.Ctx, "/store/product-categories", "product_categories", "handle,updated_at", most)
-	if err != nil {
-		return Answer{}, err
-	}
-	cols, err := v.API.Every(v.Ctx, "/store/collections", "collections", "handle,updated_at", most)
-	if err != nil {
-		return Answer{}, err
-	}
-	entries := ShopSitemap(site, products, cats, cols)
-	return Answer{Status: http.StatusOK, Data: SitemapXML(v.Origin, entries[:min(most, len(entries))])}, nil
-}
+func found302(to string) Answer { return Answer{Status: http.StatusFound, Location: to} }
 
 func ShopSitemap(site []ContentPage, products, cats, cols []map[string]any) []SitemapEntry {
-	out := []SitemapEntry{}
-	if !some(site, func(p ContentPage) bool { return p.Path == "/" }) {
-		out = append(out, SitemapEntry{Path: "/"})
-	}
-	out = append(out, mapOf(site, func(p ContentPage) SitemapEntry { return SitemapEntry{Path: p.Path, Updated: p.UpdatedAt} })...)
-	latest := ""
-	for _, p := range products {
-		if u := str(p["updated_at"]); u > latest {
-			latest = u
-		}
-	}
-	out = append(out, SitemapEntry{Path: "/products", Updated: latest})
+	home := pick(some(site, func(p ContentPage) bool { return p.Path == "/" }), nil, []SitemapEntry{{Path: "/"}})
+	pages := mapOf(site, func(p ContentPage) SitemapEntry { return SitemapEntry{Path: p.Path, Updated: p.UpdatedAt} })
+	latest := slices.Max(slices.Concat([]string{""}, mapOf(products, func(p map[string]any) string { return str(p["updated_at"]) })))
 	each := func(prefix string, list []map[string]any) []SitemapEntry {
 		return mapOf(list, func(m map[string]any) SitemapEntry {
 			return SitemapEntry{Path: prefix + str(m["handle"]), Updated: str(m["updated_at"])}
 		})
 	}
-	out = append(out, each("/categories/", cats)...)
-	out = append(out, each("/collections/", cols)...)
-	return append(out, each("/products/", products)...)
+	return slices.Concat(home, pages, []SitemapEntry{{Path: "/products", Updated: latest}}, each("/categories/", cats), each("/collections/", cols), each("/products/", products))
 }

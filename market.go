@@ -8,8 +8,7 @@ import (
 var portSuffix = regexp.MustCompile(`:\d+$`)
 
 func BareHost(host string) string {
-	h := strings.ToLower(strings.TrimSpace(host))
-	h = portSuffix.ReplaceAllString(h, "")
+	h := portSuffix.ReplaceAllString(strings.ToLower(strings.TrimSpace(host)), "")
 	return strings.TrimPrefix(strings.TrimSuffix(h, "."), "www.")
 }
 

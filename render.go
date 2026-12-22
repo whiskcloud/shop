@@ -41,8 +41,8 @@ func ShopFuncs() template.FuncMap {
 	}
 }
 
-func CardImg(address string, eager, first bool) template.HTML {
+func cardAttrs(address string, eager, first bool) ImgAttrs {
 	pic := Picture(address, 400)
-	return ImgTag(ImgAttrs{Src: pic.Src, Srcset: pic.Srcset, Sizes: "(min-width: 1024px) 25vw, (min-width: 720px) 33vw, 50vw",
-		Width: 400, Height: 400, Loading: pick(eager, "eager", "lazy"), Priority: pick(first, "high", "auto")})
+	return ImgAttrs{Src: pic.Src, Srcset: pic.Srcset, Sizes: "(min-width: 1024px) 25vw, (min-width: 720px) 33vw, 50vw",
+		Width: 400, Height: 400, Loading: pick(eager, "eager", "lazy"), Priority: pick(first, "high", "auto")}
 }

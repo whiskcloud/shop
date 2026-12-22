@@ -2,17 +2,17 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
-	"time"
 )
 
 type APIError struct {
@@ -57,81 +57,46 @@ func NewAPI(shop Storefront, visit Visit, client *http.Client) *API {
 	return &API{shop: shop, visit: visit, client: client}
 }
 
-func (a *API) SetCookies() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]string(nil), a.set...)
-}
-
-func (a *API) send(ctx context.Context, method, path string, body any, bearer string, into any) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	var payload io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
+func headersFor(shop Storefront, visit Visit, cookie, bearer string, hasBody bool) map[string]string {
+	all := map[string]string{
+		"accept": "application/json", "x-publishable-api-key": shop.PublishableKey, "x-forwarded-proto": visit.Proto, "x-forwarded-host": visit.Host,
+		"x-forwarded-for": visit.ForwardedFor, "cookie": cookie, "authorization": "Bearer " + bearer, shopAppHeader: shop.App, "content-type": "application/json",
+	}
+	optional := map[string]bool{"x-forwarded-for": visit.ForwardedFor != "", "cookie": cookie != "", "authorization": bearer != "", shopAppHeader: shop.App != "", "content-type": hasBody}
+	return maps.Collect(func(yield func(string, string) bool) {
+		for _, k := range slices.Sorted(maps.Keys(all)) {
+			if keep, asked := optional[k]; (!asked || keep) && !yield(k, all[k]) {
+				return
+			}
 		}
-		payload = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, a.shop.API+path, payload)
-	if err != nil {
-		return err
-	}
-	h := req.Header
-	h.Set("accept", "application/json")
-	h.Set("x-publishable-api-key", a.shop.PublishableKey)
-	h.Set("x-forwarded-proto", a.visit.Proto)
-	h.Set("x-forwarded-host", a.visit.Host)
-	if a.visit.ForwardedFor != "" {
-		h.Set("x-forwarded-for", a.visit.ForwardedFor)
-	}
-	if cookie := MergedCookies(a.visit.Cookie, a.SetCookies()); cookie != "" {
-		h.Set("cookie", cookie)
-	}
-	if bearer != "" {
-		h.Set("authorization", "Bearer "+bearer)
-	}
-	if a.shop.App != "" {
-		h.Set(shopAppHeader, a.shop.App)
-	}
-	if body != nil {
-		h.Set("content-type", "application/json")
-	}
-	res, err := a.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	a.mu.Lock()
-	a.set = append(a.set, res.Header.Values("set-cookie")...)
-	a.mu.Unlock()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if res.StatusCode >= 300 {
-		return &APIError{Status: res.StatusCode, Message: ErrorMessage(raw, res.StatusCode)}
-	}
-	if into == nil || len(raw) == 0 {
-		return nil
-	}
-	return json.Unmarshal(raw, into)
+	})
 }
 
-func (a *API) Get(ctx context.Context, path string, into any) error {
-	return a.send(ctx, http.MethodGet, path, nil, "", into)
-}
-
-func (a *API) Post(ctx context.Context, path string, body any, bearer string, into any) error {
+func orEmpty(body any) any {
 	if body == nil {
-		body = map[string]any{}
+		return map[string]any{}
 	}
-	return a.send(ctx, http.MethodPost, path, body, bearer, into)
+	return body
 }
 
-func (a *API) Delete(ctx context.Context, path string) error {
-	return a.send(ctx, http.MethodDelete, path, nil, "", nil)
+func payloadOf(body any) (io.Reader, error) {
+	if body == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(b), nil
+}
+
+func decodes(into any, raw []byte) bool { return into != nil && len(raw) != 0 }
+
+func refusalOf(status int, raw []byte) error {
+	if status >= 300 {
+		return &APIError{Status: status, Message: ErrorMessage(raw, status)}
+	}
+	return nil
 }
 
 func ErrorMessage(raw []byte, status int) string {
@@ -154,76 +119,69 @@ func ErrorMessage(raw []byte, status int) string {
 
 var expiredCookie = regexp.MustCompile(`(?i);\s*(max-age=0|expires=thu, 01 jan 1970)`)
 
-func MergedCookies(header string, set []string) string {
-	type pair struct{ name, value string }
-	put := func(jar []pair, name, value string) []pair {
-		if i := index(jar, func(p pair) bool { return p.name == name }); i >= 0 {
-			rest := append(append([]pair{}, jar[:i]...), jar[i+1:]...)
-			if value == "" {
-				return rest
-			}
-			return append(append(append([]pair{}, jar[:i]...), pair{name, value}), jar[i+1:]...)
-		}
-		if value == "" {
-			return jar
-		}
-		return append(append([]pair{}, jar...), pair{name, value})
+type crumb struct{ name, value string }
+
+func put(jar []crumb, name, value string) []crumb {
+	i := slices.IndexFunc(jar, func(p crumb) bool { return p.name == name })
+	switch {
+	case i < 0 && value == "":
+		return jar
+	case i < 0:
+		return slices.Concat(jar, []crumb{{name, value}})
+	case value == "":
+		return slices.Concat(jar[:i], jar[i+1:])
 	}
-	jar := []pair{}
-	for _, part := range strings.Split(header, ";") {
-		if name, value, ok := strings.Cut(strings.TrimSpace(part), "="); ok && name != "" {
-			jar = put(jar, name, value)
-		}
-	}
-	for _, sc := range set {
-		first, _, _ := strings.Cut(sc, ";")
-		if name, value, ok := strings.Cut(first, "="); ok && name != "" {
-			jar = put(jar, name, pick(expiredCookie.MatchString(sc), "", value))
-		}
-	}
-	return strings.Join(mapOf(jar, func(p pair) string { return p.name + "=" + p.value }), "; ")
+	return slices.Concat(jar[:i], []crumb{{name, value}}, jar[i+1:])
 }
 
-func index[T any](xs []T, ok func(T) bool) int {
-	for i, x := range xs {
-		if ok(x) {
-			return i
+func MergedCookies(header string, set []string) string {
+	visited := fold(strings.Split(header, ";"), []crumb{}, func(jar []crumb, part string) []crumb {
+		if name, value, ok := strings.Cut(strings.TrimSpace(part), "="); ok && name != "" {
+			return put(jar, name, value)
 		}
-	}
-	return -1
+		return jar
+	})
+	jar := fold(set, visited, func(jar []crumb, sc string) []crumb {
+		first, _, _ := strings.Cut(sc, ";")
+		if name, value, ok := strings.Cut(first, "="); ok && name != "" {
+			return put(jar, name, pick(expiredCookie.MatchString(sc), "", value))
+		}
+		return jar
+	})
+	return strings.Join(mapOf(jar, func(p crumb) string { return p.name + "=" + p.value }), "; ")
+}
+
+type param struct {
+	key   string
+	value any
 }
 
 func Query(params ...any) string {
-	q := url.Values{}
-	for i := 0; i+1 < len(params); i += 2 {
-		k := str(params[i])
-		switch v := params[i+1].(type) {
-		case []string:
-			for _, x := range v {
-				q.Add(k, x)
-			}
-		case nil:
-		default:
-			if s := str(v); s != "" {
-				q.Set(k, s)
+	pairs := slices.AppendSeq(make([]param, 0, len(params)/2), func(yield func(param) bool) {
+		for i := range len(params) / 2 {
+			if !yield(param{str(params[2*i]), params[2*i+1]}) {
+				return
 			}
 		}
-	}
-	return withMark(encodeOrdered(q, params))
+	})
+	keys := uniq(mapOf(pairs, func(p param) string { return p.key }))
+	parts := slices.Concat(mapOf(keys, func(k string) []string {
+		return mapOf(valuesOf(pairs, k), func(v string) string { return url.QueryEscape(k) + "=" + url.QueryEscape(v) })
+	})...)
+	return withMark(strings.Join(parts, "&"))
 }
 
-func encodeOrdered(q url.Values, params []any) string {
-	var parts []string
-	seen := map[string]bool{}
-	for i := 0; i+1 < len(params); i += 2 {
-		k := str(params[i])
-		if seen[k] {
-			continue
+func valuesOf(pairs []param, key string) []string {
+	return fold(filter(pairs, func(p param) bool { return p.key == key }), []string(nil), func(had []string, p param) []string {
+		switch v := p.value.(type) {
+		case []string:
+			return slices.Concat(had, v)
+		case nil:
+			return had
 		}
-		seen[k] = true
-		for _, v := range q[k] {
-			parts = append(parts, url.QueryEscape(k)+"="+url.QueryEscape(v))
+		if s := str(p.value); s != "" {
+			return []string{s}
 		}
-	}
-	return strings.Join(parts, "&")
+		return had
+	})
 }

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -60,26 +62,27 @@ func redirect(to string) Answer { return Answer{Status: http.StatusSeeOther, Loc
 
 func notFound() Answer { return Answer{Status: http.StatusNotFound, NotFound: true} }
 
-func with(p, k, v string) string {
-	u, err := url.Parse(p)
-	if err != nil {
-		return p
-	}
-	q := u.Query()
-	q.Set(k, v)
-	return u.Path + "?" + q.Encode() + pick(u.Fragment != "", "#"+u.Fragment, "")
+func withKey(path, fragment string, q url.Values, k, v string) string {
+	all := maps.Collect(func(yield func(string, []string) bool) {
+		for _, name := range slices.Sorted(maps.Keys(q)) {
+			if !yield(name, q[name]) {
+				return
+			}
+		}
+		yield(k, []string{v})
+	})
+	return path + "?" + url.Values(all).Encode() + pick(fragment != "", "#"+fragment, "")
 }
 
-func without(p string, keys ...string) string {
-	u, err := url.Parse(p)
-	if err != nil {
-		return p
-	}
-	q := u.Query()
-	for _, k := range keys {
-		q.Del(k)
-	}
-	return u.Path + withMark(q.Encode())
+func withoutKeys(path string, q url.Values, keys []string) string {
+	kept := maps.Collect(func(yield func(string, []string) bool) {
+		for _, name := range slices.Sorted(maps.Keys(q)) {
+			if !slices.Contains(keys, name) && !yield(name, q[name]) {
+				return
+			}
+		}
+	})
+	return path + withMark(url.Values(kept).Encode())
 }
 
 type Visitor struct {
@@ -95,6 +98,22 @@ type Visitor struct {
 	Now     time.Time
 }
 
-func (v Visitor) Q(k string) string { return v.URL.Query().Get(k) }
-
 func (v Visitor) F(k string) string { return strings.TrimSpace(v.Form.Get(k)) }
+
+func with(p, k, v string) string {
+	u, err := url.Parse(p)
+	if err != nil {
+		return p
+	}
+	return withKey(u.Path, u.Fragment, u.Query(), k, v)
+}
+
+func without(p string, keys ...string) string {
+	u, err := url.Parse(p)
+	if err != nil {
+		return p
+	}
+	return withoutKeys(u.Path, u.Query(), keys)
+}
+
+func (v Visitor) Q(k string) string { return v.URL.Query().Get(k) }
