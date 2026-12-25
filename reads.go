@@ -94,3 +94,5 @@ func rowsOf(out map[string]json.RawMessage, key string) ([]map[string]any, error
 	failed := json.Unmarshal(raw, &got)
 	return got, failed
 }
+
+func allRead(got, offset, most int) bool { return got < everyPage || offset+everyPage >= most }

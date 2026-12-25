@@ -189,10 +189,6 @@ func (a *API) Every(ctx context.Context, path, key, fields string, most int) ([]
 }
 
 func (a *API) everyFrom(ctx context.Context, path, key, fields string, most, offset int, before [][]map[string]any) ([]map[string]any, error) {
-	past := offset >= most
-	if past {
-		return slices.Concat(before...), nil
-	}
 	var out map[string]json.RawMessage
 	if err := a.Get(ctx, path+Query("fields", fields, "limit", everyPage, "offset", strconv.Itoa(offset)), &out); err != nil {
 		return nil, err
@@ -202,8 +198,8 @@ func (a *API) everyFrom(ctx context.Context, path, key, fields string, most, off
 		return nil, err
 	}
 	all := slices.Concat(before, [][]map[string]any{got})
-	short := len(got) < everyPage
-	if short {
+	last := allRead(len(got), offset, most)
+	if last {
 		return slices.Concat(all...), nil
 	}
 	return a.everyFrom(ctx, path, key, fields, most, offset+everyPage, all)

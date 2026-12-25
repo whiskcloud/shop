@@ -36,6 +36,10 @@ func run() error {
 	if migrates {
 		return migrate(ctx, cfg)
 	}
+	return serveShop(ctx, stop, cfg)
+}
+
+func serveShop(ctx context.Context, stop context.CancelFunc, cfg Config) error {
 	key, err := startEditor(ctx, cfg)
 	if err != nil {
 		return err
@@ -45,7 +49,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("the theme does not parse: %w", err)
 	}
-	shared := cfg.Engine != ""
+	shared := given(cfg.Engine)
 	f := newFront(cfg, at, themes, key)
 	f.routes = f.shopRoutes()
 
@@ -67,11 +71,11 @@ func themeSource(develop bool, dir string) (func() (Theme, error), error) {
 func newFront(cfg Config, at func(string) string, themes func() (Theme, error), key string) *front {
 	return &front{
 		cfg:        cfg,
-		site:       Site{Redirects: ParseRedirects(fileOrNothing(at("redirects.json"))), Public: at("public"), Has: isFile, Shared: cfg.Engine != ""},
+		site:       Site{Redirects: ParseRedirects(fileOrNothing(at("redirects.json"))), Public: at("public"), Has: isFile, Shared: given(cfg.Engine)},
 		theme:      themes,
 		content:    NewHTTPContent(cfg.Content, cfg.DraftsAtSite, key),
 		editor:     editorProxy(cfg.Content, key),
-		engineHere: key != "",
+		engineHere: given(key),
 		robots:     string(fileOrNothing(at("robots.txt"))),
 		client:     &http.Client{Timeout: 20 * time.Second},
 	}
@@ -229,7 +233,10 @@ func (f *front) storefront(ctx context.Context, req Request, sent string) (Store
 	if own {
 		return StorefrontFrom(sent)
 	}
-	host := SiteHost(req.Headers)
+	return f.engineStorefront(ctx, SiteHost(req.Headers))
+}
+
+func (f *front) engineStorefront(ctx context.Context, host string) (Storefront, bool) {
 	last, known := f.lastAsked(host)
 	current := stillGood(known, time.Since(last.at))
 	if current {
@@ -267,13 +274,10 @@ func (f *front) askStorefront(ctx context.Context, host string, last askedContex
 func (f *front) admin(w http.ResponseWriter, r *http.Request) {
 	root := filepath.Join(f.cfg.Root, "public", "admin")
 	w.Header().Set("vary", "Origin, Cache-Control")
-	file, named := StaticFileFor(root, "/"+AdminFile(r.URL.Path))
-	if named {
-		there := isFile(file.File)
-		if there {
-			sendFile(w, r, immutable(file))
-			return
-		}
+	file, there := heldFile(root, "/"+AdminFile(r.URL.Path))
+	if there {
+		sendFile(w, r, immutable(file))
+		return
 	}
 	page, err := os.ReadFile(filepath.Join(root, "index.html"))
 	if err != nil {
@@ -283,6 +287,11 @@ func (f *front) admin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	w.Header().Set("cache-control", "no-cache")
 	send(w, r, page)
+}
+
+func heldFile(root, path string) (StaticFile, bool) {
+	file, named := StaticFileFor(root, path)
+	return file, named && isFile(file.File)
 }
 
 func send(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -530,11 +539,15 @@ func migrate(ctx context.Context, cfg Config) error {
 		slog.Info("Whisk's commerce engine migrates and sets up the shop as it opens it.")
 		return nil
 	}
-	present := isFile(cfg.EngineBin)
+	return migrateWith(ctx, cfg.EngineBin)
+}
+
+func migrateWith(ctx context.Context, engine string) error {
+	present := isFile(engine)
 	if !present {
-		return engineMissing(cfg.EngineBin)
+		return engineMissing(engine)
 	}
-	cmd := exec.CommandContext(ctx, cfg.EngineBin, "migrate") //nolint:gosec
+	cmd := exec.CommandContext(ctx, engine, "migrate") //nolint:gosec
 	cmd.Env = slices.Concat(os.Environ(), []string{"SHOP_STEP=migrate"})
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()

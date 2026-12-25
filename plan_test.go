@@ -80,3 +80,61 @@ func TestDataReply(t *testing.T) {
 		}
 	}
 }
+
+func TestReturnsFromPaying(t *testing.T) {
+	cases := []struct {
+		stop         func(cart, result string) (string, bool)
+		cart, result string
+		want         string
+	}{
+		{stripeStop, "", "succeeded", "/account"},
+		{stripeStop, "cart1", "succeeded", ""},
+		{stripeStop, "cart1", "failed", "/checkout?pay=1&error=" + queryEscape("Your payment didn't go through. Try again or pay another way.")},
+		{windcaveStop, "", "approved", "/account"},
+		{windcaveStop, "cart1", "approved", ""},
+		{windcaveStop, "cart1", "cancelled", "/checkout?error=" + queryEscape("Payment cancelled.")},
+		{windcaveStop, "cart1", "", "/checkout?error=" + queryEscape("Your card was declined. Try again or pay another way.")},
+	}
+	for _, c := range cases {
+		if got, stopped := c.stop(c.cart, c.result); got != c.want || stopped != (c.want != "") {
+			t.Errorf("cart %q, result %q: %q, want %q", c.cart, c.result, got, c.want)
+		}
+	}
+}
+
+func TestOwnOrder(t *testing.T) {
+	me := Customer{ID: "cus1"}
+	for _, c := range []struct {
+		o     Order
+		found bool
+		own   bool
+	}{{Order{CustomerID: "cus1"}, true, true}, {Order{CustomerID: "cus2"}, true, false}, {Order{CustomerID: "cus1"}, false, false}} {
+		if got := ownOrder(c.o, c.found, me); got.NotFound == c.own {
+			t.Errorf("%+v found %v: %+v", c.o, c.found, got)
+		}
+	}
+}
+
+func TestAccountSaved(t *testing.T) {
+	back := func(why string) string { return "/account?error=" + why }
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{nil, "/account#details"}, {&APIError{Status: 401}, "/account"}, {&APIError{Status: 400, Message: "no"}, "/account?error=no"}, {&APIError{Status: 500}, ""}} {
+		got, err := accountSaved(c.err, "/account#details", back)
+		if got.Location != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("%v: %q, %v", c.err, got.Location, err)
+		}
+	}
+}
+
+func TestAllRead(t *testing.T) {
+	for _, c := range []struct {
+		got, offset, most int
+		want              bool
+	}{{everyPage, 0, 50_000, false}, {everyPage - 1, 0, 50_000, true}, {everyPage, 50_000 - everyPage, 50_000, true}} {
+		if allRead(c.got, c.offset, c.most) != c.want {
+			t.Errorf("%+v", c)
+		}
+	}
+}

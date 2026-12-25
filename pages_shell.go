@@ -242,11 +242,7 @@ func MyOrderPage(v Visitor, id string) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	mine := ok && o.CustomerID == me.ID
-	if !mine {
-		return notFound(), nil
-	}
-	return orderAnswer("my-order", o), nil
+	return ownOrder(o, ok, me), nil
 }
 
 func OrderPage(v Visitor, id string) (Answer, error) {
@@ -261,30 +257,19 @@ func OrderPage(v Visitor, id string) (Answer, error) {
 }
 
 func StripeReturn(v Visitor) (Answer, error) {
-	cartless := v.Cart == ""
-	if cartless {
-		return found302("/account"), nil
-	}
-	failed := v.Q("redirect_status") == "failed"
-	if failed {
-		return found302("/checkout?pay=1&error=" + queryEscape("Your payment didn't go through. Try again or pay another way.")), nil
+	to, stopped := stripeStop(v.Cart, v.Q("redirect_status"))
+	if stopped {
+		return found302(to), nil
 	}
 	return v.complete("/checkout?pay=1", http.StatusFound)
 }
 
 func WindcaveReturn(v Visitor) (Answer, error) {
-	cartless := v.Cart == ""
-	if cartless {
-		return found302("/account"), nil
+	to, stopped := windcaveStop(v.Cart, v.Q("result"))
+	if stopped {
+		return found302(to), nil
 	}
-	result := v.Q("result")
-	switch result {
-	case "approved":
-		return v.complete("/checkout", http.StatusFound)
-	case "cancelled":
-		return found302("/checkout?error=" + queryEscape("Payment cancelled.")), nil
-	}
-	return found302("/checkout?error=" + queryEscape("Your card was declined. Try again or pay another way.")), nil
+	return v.complete("/checkout", http.StatusFound)
 }
 
 func (v Visitor) complete(back string, status int) (Answer, error) {

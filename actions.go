@@ -124,11 +124,11 @@ func cardPayment(data map[string]any) Answer {
 	return redirect(to)
 }
 
-func placed(o Order, why string) Answer {
+func placed(o Order, why string, spent *http.Cookie) Answer {
 	if why != "" {
 		return Answer{Status: http.StatusPaymentRequired, JSON: map[string]string{"error": why}}
 	}
-	return Answer{Status: http.StatusOK, JSON: map[string]string{"location": "/order/" + pathEscape(o.ID)}}
+	return Answer{Status: http.StatusOK, JSON: map[string]string{"location": "/order/" + pathEscape(o.ID)}, Cookies: []*http.Cookie{spent}}
 }
 
 func accountTo(pairs ...string) string {
@@ -173,4 +173,57 @@ func unrefused(err error) error {
 
 func passwordAgain(token, email, problem string) string {
 	return "/account/password?" + url.Values{"token": {token}, "email": {email}, "error": {problem}}.Encode()
+}
+
+func orFail(err error, back func(string) string) (Answer, error) {
+	why, ok := refused(err)
+	if ok {
+		return redirect(back(why)), nil
+	}
+	return Answer{}, err
+}
+
+func accountSaved(err error, to string, back func(string) string) (Answer, error) {
+	switch {
+	case unauthorised(err):
+		return redirect("/account"), nil
+	case err != nil:
+		return orFail(err, back)
+	}
+	return redirect(to), nil
+}
+
+func lineNamed(cart, line string) bool { return cart != "" && line != "" }
+
+func stripeStop(cart, status string) (string, bool) {
+	switch {
+	case cart == "":
+		return "/account", true
+	case status == "failed":
+		return "/checkout?pay=1&error=" + queryEscape("Your payment didn't go through. Try again or pay another way."), true
+	}
+	return "", false
+}
+
+func windcaveStop(cart, result string) (string, bool) {
+	switch {
+	case cart == "":
+		return "/account", true
+	case result == "approved":
+		return "", false
+	case result == "cancelled":
+		return "/checkout?error=" + queryEscape("Payment cancelled."), true
+	}
+	return "/checkout?error=" + queryEscape("Your card was declined. Try again or pay another way."), true
+}
+
+func ownOrder(o Order, found bool, me Customer) Answer {
+	if !found || o.CustomerID != me.ID {
+		return notFound()
+	}
+	return orderAnswer("my-order", o)
+}
+
+func methodOffered(shop Storefront, id string) (PaymentMethod, bool) {
+	return find(PaymentMethods(shop), func(m PaymentMethod) bool { return m.ID == id })
 }

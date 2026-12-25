@@ -13,14 +13,6 @@ func dropCart() *http.Cookie {
 	return &http.Cookie{Name: cartCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: true, MaxAge: -1, Expires: time.Unix(0, 0)}
 }
 
-func orFail(err error, back func(string) string) (Answer, error) {
-	why, ok := refused(err)
-	if ok {
-		return redirect(back(why)), nil
-	}
-	return Answer{}, err
-}
-
 func AddToCart(v Visitor) (Answer, error) {
 	back := SafeReturn(v.F("return"), "/cart")
 	failedBack := func(why string) string { return with(back, "error", why) }
@@ -57,8 +49,8 @@ func (v Visitor) cartFor(c Cart, open bool) (string, []*http.Cookie, error) {
 
 func UpdateCart(v Visitor) (Answer, error) {
 	line := v.F("line_id")
-	nothing := v.Cart == "" || line == ""
-	if nothing {
+	named := lineNamed(v.Cart, line)
+	if !named {
 		return redirect("/cart"), nil
 	}
 	if err := v.API.UpdateLine(v.Ctx, v.Cart, line, quantity(v.F("quantity"), 0)); err != nil {
@@ -73,6 +65,10 @@ func CheckoutDetails(v Visitor) (Answer, error) {
 	if stopped {
 		return redirect(stop), nil
 	}
+	return v.detailsFor(email)
+}
+
+func (v Visitor) detailsFor(email string) (Answer, error) {
 	me, signedIn, err := v.API.Me(v.Ctx)
 	if err != nil {
 		return Answer{}, err
@@ -84,13 +80,17 @@ func CheckoutDetails(v Visitor) (Answer, error) {
 	if err := v.API.Post(v.Ctx, "/store/carts/"+url.PathEscape(v.Cart), map[string]any{"email": email, "shipping_address": address, "billing_address": address}, "", nil); err != nil {
 		return orFail(err, detailsBack)
 	}
-	kept, wanted := addressToKeep(signedIn, saved, v.F("save_address"), address, me.Addresses)
-	if wanted {
-		if err := v.API.Post(v.Ctx, "/store/customers/me/addresses", kept, "", nil); err != nil {
-			return orFail(err, detailsBack)
-		}
+	if err := v.keepAddress(addressToKeep(signedIn, saved, v.F("save_address"), address, me.Addresses)); err != nil {
+		return orFail(err, detailsBack)
 	}
 	return redirect("/checkout"), nil
+}
+
+func (v Visitor) keepAddress(kept map[string]any, wanted bool) error {
+	if !wanted {
+		return nil
+	}
+	return v.API.Post(v.Ctx, "/store/customers/me/addresses", kept, "", nil)
 }
 
 func CheckoutDelivery(v Visitor) (Answer, error) {
@@ -112,8 +112,11 @@ func CheckoutPayment(v Visitor) (Answer, error) {
 	if !ok {
 		return redirect("/cart"), nil
 	}
-	provider := v.F("provider_id")
-	method, offered := find(PaymentMethods(v.Shop), func(m PaymentMethod) bool { return m.ID == provider })
+	return v.payFor(c)
+}
+
+func (v Visitor) payFor(c Cart) (Answer, error) {
+	method, offered := methodOffered(v.Shop, v.F("provider_id"))
 	if !offered {
 		return redirect(paymentBack("Choose how to pay.")), nil
 	}
@@ -121,6 +124,10 @@ func CheckoutPayment(v Visitor) (Answer, error) {
 	if err != nil {
 		return orFail(err, paymentBack)
 	}
+	return v.paidBy(method, session)
+}
+
+func (v Visitor) paidBy(method PaymentMethod, session PaymentSession) (Answer, error) {
 	switch method.Kind {
 	case "bank_transfer":
 		return v.complete("/checkout", http.StatusSeeOther)
@@ -139,11 +146,7 @@ func CheckoutComplete(v Visitor) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	declined := why != ""
-	if declined {
-		return placed(o, why), nil
-	}
-	return withCookies(placed(o, why), []*http.Cookie{dropCart()}), nil
+	return placed(o, why, dropCart()), nil
 }
 
 func SendCode(v Visitor) (Answer, error) {
@@ -216,15 +219,7 @@ func SaveDetails(v Visitor) (Answer, error) {
 	if !named {
 		return redirect(detailsBackError("Fill in your name.")), nil
 	}
-	err := v.API.Post(v.Ctx, "/store/customers/me", profile, "", nil)
-	signedOut := unauthorised(err)
-	if signedOut {
-		return redirect("/account"), nil
-	}
-	if err != nil {
-		return orFail(err, detailsBackError)
-	}
-	return redirect("/account#details"), nil
+	return accountSaved(v.API.Post(v.Ctx, "/store/customers/me", profile, "", nil), "/account#details", detailsBackError)
 }
 
 func SaveAddress(v Visitor) (Answer, error) {
@@ -235,14 +230,7 @@ func SaveAddress(v Visitor) (Answer, error) {
 	if rejected {
 		return redirect(back(why)), nil
 	}
-	signedOut := unauthorised(err)
-	if signedOut {
-		return redirect("/account"), nil
-	}
-	if err != nil {
-		return orFail(err, back)
-	}
-	return redirect("/account#addresses"), nil
+	return accountSaved(err, "/account#addresses", back)
 }
 
 func (v Visitor) changeAddress(action, id string) (string, error) {
